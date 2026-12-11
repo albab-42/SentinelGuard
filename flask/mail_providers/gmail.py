@@ -111,6 +111,7 @@ def normalise_message(msg):
         "received": trunc(get("Received")),
         "_headers": raw_headers,
         "_body": email_analysis.extract_gmail_body(payload),
+        "_links": email_analysis.extract_gmail_links(payload),
         "is_phishing": False,
     }
 

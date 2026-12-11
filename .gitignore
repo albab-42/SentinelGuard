@@ -30,3 +30,8 @@ flask/instance/
 **/*.pickle
 **/*.h5
 **/*.csv
+
+# Downloaded training corpora (large, third-party; re-download with backend/download_datasets.py)
+backend/dataset/nazario/
+backend/dataset/spamassassin/
+backend/dataset/phishing_email/

@@ -1,29 +1,156 @@
 {
-  "model": "TF-IDF (1-2 grams) + LogisticRegression(class_weight=balanced)",
-  "positive_class": "spam (label 1)",
-  "decision_threshold": 0.5,
-  "dataset": "backend/dataset/emails.csv",
-  "rows_raw": 5728,
-  "rows_after_dedup": 5695,
-  "split": "stratified 80/20, random_state=42",
-  "train_rows": 4556,
-  "test_rows": 1139,
-  "cv5_f1_mean": 0.9886,
-  "cv5_f1_std": 0.0041,
-  "test": {
-    "accuracy": 0.9939,
-    "precision": 0.9819,
-    "recall": 0.9927,
-    "f1": 0.9873,
-    "roc_auc": 0.9999,
+  "trained_at": "2026-12-11 15:52:12",
+  "label_meaning": "1 = spam/phishing, 0 = legitimate",
+  "model": "TF-IDF word 1-2 grams + LogisticRegression(C=16.0, class_weight=balanced)",
+  "threshold": 0.5651,
+  "threshold_rule": "lowest threshold with <= 1% false positives on out-of-fold training predictions",
+  "rows_loaded": 31417,
+  "rows_after_dedup": 27862,
+  "rows_by_source_label": {
+    "enron_kaminski/0": 4157,
+    "enron_kaminski/1": 1365,
+    "kaggle_phishing/0": 9420,
+    "kaggle_phishing/1": 5804,
+    "nazario/1": 3026,
+    "spamassassin/0": 4090
+  },
+  "cv_f1_at_0.5": 0.9804,
+  "test_at_threshold": {
+    "n": 5573,
+    "accuracy": 0.9867,
+    "precision": 0.9886,
+    "recall": 0.975,
+    "f1": 0.9817,
+    "false_positive_rate": 0.0065,
     "confusion_matrix": {
-      "tn": 860,
-      "fp": 5,
-      "fn": 2,
-      "tp": 272
+      "tn": 3511,
+      "fp": 23,
+      "fn": 51,
+      "tp": 1988
+    },
+    "roc_auc": 0.9988
+  },
+  "test_at_0.5": {
+    "n": 5573,
+    "accuracy": 0.9878,
+    "precision": 0.9857,
+    "recall": 0.9809,
+    "f1": 0.9833,
+    "false_positive_rate": 0.0082,
+    "confusion_matrix": {
+      "tn": 3505,
+      "fp": 29,
+      "fn": 39,
+      "tp": 2000
+    },
+    "roc_auc": 0.9988
+  },
+  "test_by_source_at_threshold": {
+    "enron_kaminski": {
+      "n": 1105,
+      "accuracy": 0.9946,
+      "precision": 0.989,
+      "recall": 0.989,
+      "f1": 0.989,
+      "false_positive_rate": 0.0036,
+      "confusion_matrix": {
+        "tn": 829,
+        "fp": 3,
+        "fn": 3,
+        "tp": 270
+      },
+      "roc_auc": 0.9998
+    },
+    "kaggle_phishing": {
+      "n": 3045,
+      "accuracy": 0.9842,
+      "precision": 0.9912,
+      "recall": 0.9673,
+      "f1": 0.9791,
+      "false_positive_rate": 0.0053,
+      "confusion_matrix": {
+        "tn": 1874,
+        "fp": 10,
+        "fn": 38,
+        "tp": 1123
+      },
+      "roc_auc": 0.9986
+    },
+    "nazario": {
+      "n": 605,
+      "accuracy": 0.9835,
+      "precision": 1.0,
+      "recall": 0.9835,
+      "f1": 0.9917,
+      "false_positive_rate": null,
+      "confusion_matrix": {
+        "tn": 0,
+        "fp": 0,
+        "fn": 10,
+        "tp": 595
+      }
+    },
+    "spamassassin": {
+      "n": 818,
+      "accuracy": 0.9878,
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1": 0.0,
+      "false_positive_rate": 0.0122,
+      "confusion_matrix": {
+        "tn": 808,
+        "fp": 10,
+        "fn": 0,
+        "tp": 0
+      }
     }
   },
-  "limitations": "Spam corpus, not phishing-specific; trained on body text with a 'Subject:' prefix.",
-  "sklearn_version": "1.6.0",
-  "trained_at": "2026-12-11T15:19:14"
+  "generalisation": {
+    "unseen_nazario_phishing": {
+      "n": 3026,
+      "accuracy": 0.6371,
+      "precision": 1.0,
+      "recall": 0.6371,
+      "f1": 0.7784,
+      "false_positive_rate": null,
+      "confusion_matrix": {
+        "tn": 0,
+        "fp": 0,
+        "fn": 1098,
+        "tp": 1928
+      },
+      "note": "Trained WITHOUT any Nazario phishing; recall = share of real phishing caught"
+    },
+    "unseen_spamassassin_ham": {
+      "n": 4090,
+      "accuracy": 0.9902,
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1": 0.0,
+      "false_positive_rate": 0.0098,
+      "confusion_matrix": {
+        "tn": 4050,
+        "fp": 40,
+        "fn": 0,
+        "tp": 0
+      },
+      "note": "Trained WITHOUT SpamAssassin mail; false_positive_rate = legitimate mail wrongly flagged"
+    },
+    "future_phishing_2023_2025": {
+      "n": 1970,
+      "accuracy": 0.9655,
+      "precision": 0.9954,
+      "recall": 0.9453,
+      "f1": 0.9697,
+      "false_positive_rate": 0.0061,
+      "confusion_matrix": {
+        "tn": 813,
+        "fp": 5,
+        "fn": 63,
+        "tp": 1089
+      },
+      "roc_auc": 0.9967,
+      "note": "Trained on phishing up to 2022 only; tested on 2023-2025 phishing plus some legitimate mail"
+    }
+  }
 }

@@ -1,0 +1,44 @@
+{
+  "trained_at": "2026-12-11 15:55:18",
+  "label_meaning": "1 = malicious (phishing/malware), 0 = legitimate",
+  "model": "char 3-5-gram hashing (2^19) + TF-IDF + LogisticRegression(C=16.0, class_weight=balanced)",
+  "split": "by registrable domain: test websites never appear in training",
+  "rows_loaded": 420464,
+  "rows_after_dedup": 411048,
+  "train_rows": 336569,
+  "test_rows": 74479,
+  "threshold": 0.8442,
+  "threshold_rule": "<= 1% false positives on validation websites",
+  "validation_roc_auc": 0.982,
+  "test_at_threshold": {
+    "n": 74479,
+    "accuracy": 0.9689,
+    "precision": 0.9747,
+    "recall": 0.8432,
+    "f1": 0.9042,
+    "false_positive_rate": 0.0046,
+    "roc_auc": 0.991,
+    "confusion_matrix": {
+      "tn": 61212,
+      "fp": 284,
+      "fn": 2036,
+      "tp": 10947
+    }
+  },
+  "test_at_0.5": {
+    "n": 74479,
+    "accuracy": 0.9733,
+    "precision": 0.9175,
+    "recall": 0.9304,
+    "f1": 0.9239,
+    "false_positive_rate": 0.0177,
+    "roc_auc": 0.991,
+    "confusion_matrix": {
+      "tn": 60410,
+      "fp": 1086,
+      "fn": 903,
+      "tp": 12080
+    }
+  },
+  "limitations": "Dataset collected ~2012-2017; 'bad' mixes phishing and malware; address text only."
+}

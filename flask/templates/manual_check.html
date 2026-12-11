@@ -84,8 +84,14 @@
 <div style="margin-top:20px; padding:15px 25px; border-radius:8px; color:#fff; text-align:center;
             background: {{ '#d9534f' if is_phishing else '#3c9a5f' }};">
   <h2 style="margin:0;">{{ 'Likely spam / phishing' if is_phishing else 'Looks safe' }}</h2>
-  <p style="margin:5px 0 0;">Spam/phishing probability: {{ '%.0f' % (phishing_prob * 100) }}%</p>
-  <p style="margin:5px 0 0; font-size:0.85em;">Text-content model only; links and attachments are not checked here.</p>
+  <p style="margin:5px 0 0;">Text model: {{ '%.0f' % (phishing_prob * 100) }}% likely spam/phishing{% if words %} (words such as: {{ words | join(', ') }}){% endif %}</p>
+  {% if link_results %}
+  <p style="margin:8px 0 2px; font-weight:bold;">Links found ({{ link_results | length }}):</p>
+  {% for r in link_results %}
+  <p style="margin:0; font-size:0.85em; word-break:break-all;">{{ {'malicious': '&#9888; ', 'trusted': '&#10003; '}.get(r.verdict, '') | safe }}{{ r.url }} - {{ r.reason }}</p>
+  {% endfor %}
+  {% endif %}
+  <p style="margin:8px 0 0; font-size:0.85em;">Pasted text has no sender headers, so the sender cannot be verified here.</p>
 </div>
 {% endif %}
 <p style="margin-top:15px;"><a href="/index" style="color:#fff;">Back to Home</a></p>

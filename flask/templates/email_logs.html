@@ -185,7 +185,7 @@
                                 <td>{{ email.subject }}</td>
                                 <td>{{ email.date }}</td>
                                 <td>{{ email.snippet }}</td>
-                                <td title="{{ (email.reasons or []) | join('; ') }}">{{ 'Safe' if not email.is_phishing else 'Unsafe' }}{% if email.spam_score is number %} ({{ '%.0f' % (email.spam_score * 100) }}%){% endif %}</td>
+                                <td title="{{ (email.reasons or []) | join('; ') }}">{% set v = email.verdict or ('phishing' if email.is_phishing else 'clean') %}<span style="font-weight:bold; color: {{ {'phishing': '#ff6b6b', 'suspicious': '#ffd166'}.get(v, '#7ee081') }};">{{ {'phishing': 'Phishing', 'suspicious': 'Suspicious'}.get(v, 'Safe') }}</span>{% if email.spam_score is number %} (content {{ '%.0f' % (email.spam_score * 100) }}%){% endif %}<br/><small>{{ (email.reasons or []) | join('; ') }}</small></td>
                             </tr>
                             {% endfor %}
                             {% else %}
@@ -240,8 +240,10 @@
                     // Email fields are attacker-controlled: build cells with textContent, never innerHTML.
                     data.emails.forEach(email => {
                         const row = document.createElement('tr');
-                        const verdict = (email.is_phishing ? 'Unsafe' : 'Safe') +
-                            (typeof email.spam_score === 'number' ? ' (' + Math.round(email.spam_score * 100) + '%)' : '');
+                        const v = email.verdict || (email.is_phishing ? 'phishing' : 'clean');
+                        const verdict = ({phishing: 'Phishing', suspicious: 'Suspicious'}[v] || 'Safe') +
+                            (typeof email.spam_score === 'number' ? ' (content ' + Math.round(email.spam_score * 100) + '%)' : '') +
+                            ' - ' + (email.reasons || []).join('; ');
                         [email.from, email.subject, email.date, email.snippet, verdict].forEach(value => {
                             const cell = document.createElement('td');
                             cell.textContent = value == null ? '' : String(value);

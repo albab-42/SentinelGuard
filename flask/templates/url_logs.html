@@ -198,7 +198,7 @@
 <th>Method / Type</th>
 <th>Server IP</th>
 <th>Status</th>
-<th>Page check</th>
+<th>Checks (extension page / URL model)</th>
 </tr>
 </thead>
 <tbody id="log-results">
@@ -209,7 +209,7 @@
 <td>{{ url.method or '' }}{% if url.type %} / {{ url.type }}{% endif %}</td>
 <td>{{ url.destination_ip or '' }}</td>
 <td>{{ url.status_code if url.status_code is not none else '' }}</td>
-<td>{% if url.is_phishing is defined %}{{ 'Phishing' if url.is_phishing else 'Safe' }}{% elif url.type == 'main_frame' %}Not checked{% else %}-{% endif %}</td>
+<td>{% if url.is_phishing is defined %}Page: {{ 'Phishing' if url.is_phishing else 'Safe' }}{% elif url.type == 'main_frame' %}Page: not checked{% else %}-{% endif %}{% if url.url_verdict %}<br/><small>Address: {{ {'malicious': 'MALICIOUS', 'trusted': 'well-known site', 'ok': 'ok'}[url.url_verdict] }}{% if url.url_probability is number and url.url_verdict != 'trusted' %} ({{ '%.0f' % (url.url_probability * 100) }}%){% endif %}</small>{% endif %}</td>
 </tr>
                         {% else %}
                         <tr>

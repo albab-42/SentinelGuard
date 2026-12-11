@@ -1,0 +1,70 @@
+{
+  "trained_at": "2026-12-11 15:58:18",
+  "positive_class": "phishing (label -1)",
+  "rows": 11055,
+  "distinct_patterns": 2317,
+  "conflicting_patterns": 87,
+  "model": "RandomForest(n_estimators=100, min_samples_leaf=1)",
+  "grouped_cv_f1_model_selection": 0.9044,
+  "MAIN_grouped_5fold_cv_all_rows": {
+    "n": 11055,
+    "accuracy": 0.9294,
+    "precision": 0.9243,
+    "recall": 0.9155,
+    "f1": 0.9199,
+    "false_positive_rate": 0.0596,
+    "roc_auc": 0.9805,
+    "confusion_matrix": {
+      "tn": 5790,
+      "fp": 367,
+      "fn": 414,
+      "tp": 4484
+    }
+  },
+  "grouped_5fold_cv_each_pattern_once": {
+    "n": 2317,
+    "accuracy": 0.9486,
+    "precision": 0.9595,
+    "recall": 0.9329,
+    "f1": 0.946,
+    "false_positive_rate": 0.0367,
+    "roc_auc": 0.989,
+    "confusion_matrix": {
+      "tn": 1156,
+      "fp": 44,
+      "fn": 75,
+      "tp": 1042
+    }
+  },
+  "single_test_split_unseen_patterns": {
+    "n": 3483,
+    "accuracy": 0.9572,
+    "precision": 0.9496,
+    "recall": 0.9527,
+    "f1": 0.9512,
+    "false_positive_rate": 0.0393,
+    "roc_auc": 0.9895,
+    "confusion_matrix": {
+      "tn": 1883,
+      "fp": 77,
+      "fn": 72,
+      "tp": 1451
+    }
+  },
+  "for_comparison_old_random_split": {
+    "n": 3317,
+    "accuracy": 0.9466,
+    "precision": 0.9577,
+    "recall": 0.9226,
+    "f1": 0.9398,
+    "false_positive_rate": 0.0335,
+    "roc_auc": 0.9883,
+    "confusion_matrix": {
+      "tn": 1758,
+      "fp": 61,
+      "fn": 116,
+      "tp": 1382
+    }
+  },
+  "note": "Test patterns never occur in training. The old random split reuses identical rows and is optimistic."
+}

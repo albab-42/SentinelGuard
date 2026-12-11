@@ -1,6 +1,6 @@
 // "Model test results": evaluates the bundled classifier on the bundled held-out test split.
-// Positive class = PHISHING (label -1 in the UCI dataset). Note: the UCI data contains many
-// duplicate rows, so this split overlaps the training data and the numbers are optimistic.
+// Positive class = PHISHING (label -1 in the UCI dataset). The bundled test split contains only
+// feature patterns that never occur in training (backend/classifier/train_forest.py).
 Promise.all([
   fetch(chrome.runtime.getURL('model/classifier.json')).then(function (r) { return r.json(); }),
   fetch(chrome.runtime.getURL('model/testdata.json')).then(function (r) { return r.json(); })

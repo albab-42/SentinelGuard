@@ -7,6 +7,9 @@ Everything here is a pure function of the message, so it can be tested without G
   display-name spoofing, and matches against known-bad senders in the local database.
 """
 import base64
+import email
+import email.policy
+import json
 import html as html_lib
 import os
 import re
@@ -14,9 +17,13 @@ from email.utils import parseaddr
 
 import joblib
 
+import url_analysis
+
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 EMAIL_MODEL_PATH = os.path.join(BASE_DIR, "models", "email_model.joblib")
-SPAM_THRESHOLD = 0.5          # P(spam) >= 0.5 -> flagged (label 1 = spam in training data)
+EMAIL_METRICS_PATH = os.path.join(BASE_DIR, "models", "email_model_metrics.json")
+DEFAULT_THRESHOLD = 0.5
+SPAM_THRESHOLD = DEFAULT_THRESHOLD   # replaced by the trained threshold when the model is loaded
 MAX_BODY_CHARS = 20000
 
 # Free-mail domains: sharing one of these with a known-bad sender proves nothing.
@@ -26,21 +33,92 @@ FREEMAIL_DOMAINS = {
     "yandex.com", "mail.com", "zoho.com",
 }
 
+# Words that only identify WHICH training corpus an email came from (mailbox owners, list names).
+# Ignored by the model so it cannot learn "mentions Enron -> safe" instead of real content.
+CORPUS_STOP_WORDS = [
+    "enron", "vince", "kaminski", "ect", "hou", "jose", "nazario", "monkey", "spamassassin",
+    "exmh", "ilug", "razor", "sourceforge", "listinfo", "mailman", "xent", "zzzz", "freshrpms",
+    "fork", "linux", "ie", "escapenumber", "escapelong",
+]
+
 
 # ------------------------------------------------------------------ model
 def load_email_model(path=EMAIL_MODEL_PATH):
+    """Load the trained pipeline and its decision threshold (chosen during training)."""
+    global SPAM_THRESHOLD
     # joblib uses pickle: only load the model file produced by this project's training script.
-    return joblib.load(path)
+    model = joblib.load(path)
+    SPAM_THRESHOLD = DEFAULT_THRESHOLD
+    metrics_path = os.path.join(os.path.dirname(path), "email_model_metrics.json")
+    try:
+        with open(metrics_path, encoding="utf-8") as fh:
+            SPAM_THRESHOLD = float(json.load(fh).get("threshold", DEFAULT_THRESHOLD))
+    except (OSError, ValueError):
+        pass
+    return model
+
+
+_URL_RE = re.compile(r"(?i)\b(?:https?://|www\.)\S+")
+_IP_URL_RE = re.compile(r"(?i)\bhttps?://\d{1,3}(?:\.\d{1,3}){3}")
+_EMAIL_RE = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
+_NUM_RE = re.compile(r"\d+")
+
+
+def normalise_text(text):
+    """Same cleaning for training and live use: lower-case, links/addresses/numbers -> tokens."""
+    text = (text or "")[:MAX_BODY_CHARS]
+    text = _IP_URL_RE.sub(" ipurltoken ", text)
+    text = _URL_RE.sub(" urltoken ", text)
+    text = _EMAIL_RE.sub(" emailtoken ", text)
+    text = _NUM_RE.sub(" numtoken ", text.lower())
+    return re.sub(r"\s+", " ", text).strip()
 
 
 def spam_probability(model, text):
     """Probability (0..1) that the text is spam/phishing."""
-    return float(model.predict_proba([text or ""])[0][1])
+    return float(model.predict_proba([normalise_text(text)])[0][1])
+
+
+def top_terms(model, text, n=5):
+    """Words in this text that pushed the content model most towards 'phishing/spam'."""
+    try:
+        vec, clf = model.named_steps["tfidf"], model.named_steps["clf"]
+        row = vec.transform([normalise_text(text)])
+        names = vec.get_feature_names_out()
+        weights = clf.coef_[0]
+        contrib = sorted(((row[0, j] * weights[j], names[j]) for j in row.indices), reverse=True)
+        return [term for score, term in contrib[:n] if score > 0 and "token" not in term]
+    except Exception:
+        return []
 
 
 def model_input(subject, body):
-    # Training rows look like "Subject: <subject> <body>", so mirror that format.
-    return f"Subject: {subject or ''} {body or ''}".strip()
+    return f"{subject or ''} {body or ''}".strip()
+
+
+# ------------------------------------------------------------------ raw (RFC 822) messages
+def extract_message_text(raw_bytes):
+    """(subject, body) from a raw email - used for training corpora and non-Gmail providers."""
+    msg = email.message_from_bytes(raw_bytes, policy=email.policy.default)
+    try:
+        subject = str(msg.get("Subject") or "")
+    except Exception:
+        subject = ""
+    plain, html_parts = [], []
+    for part in msg.walk():
+        if part.is_multipart() or part.get_content_disposition() == "attachment":
+            continue
+        ctype = part.get_content_type()
+        if ctype not in ("text/plain", "text/html"):
+            continue
+        try:
+            content = part.get_content()
+        except Exception:
+            payload = part.get_payload(decode=True) or b""
+            content = payload.decode("latin-1", errors="replace")
+        (plain if ctype == "text/plain" else html_parts).append(content)
+    text = "\n".join(plain) if plain else html_to_text("\n".join(html_parts))
+    return subject, re.sub(r"\s+", " ", text).strip()[:MAX_BODY_CHARS]
 
 
 # ------------------------------------------------------------------ Gmail body extraction
@@ -79,6 +157,22 @@ def extract_gmail_body(payload):
     return re.sub(r"\s+", " ", text).strip()[:MAX_BODY_CHARS]
 
 
+def extract_gmail_links(payload, limit=50):
+    """All http(s) links in a Gmail message, including href targets hidden behind link text."""
+    texts = []
+
+    def walk(part):
+        mime = (part.get("mimeType") or "").lower()
+        data = (part.get("body") or {}).get("data")
+        if data and mime in ("text/plain", "text/html"):
+            texts.append(html_lib.unescape(_b64url_decode(data)))
+        for child in part.get("parts") or []:
+            walk(child)
+
+    walk(payload or {})
+    return url_analysis.extract_links(*texts, limit=limit)
+
+
 # ------------------------------------------------------------------ header checks
 def sender_address(from_header):
     name, addr = parseaddr(from_header or "")
@@ -92,6 +186,11 @@ def domain_of(address):
 def _auth_result(auth_header, mechanism):
     match = re.search(rf"\b{mechanism}=(\w+)", auth_header or "", re.IGNORECASE)
     return match.group(1).lower() if match else None
+
+
+def _dkim_domain(auth_header):
+    match = re.search(r"\bdkim=pass\b[^;]*?header\.(?:d=|i=@?)([\w.-]+)", auth_header or "", re.IGNORECASE)
+    return match.group(1).lower() if match else ""
 
 
 def analyze_headers(headers, known_bad_records=()):
@@ -135,6 +234,12 @@ def analyze_headers(headers, known_bad_records=()):
     if return_addr and return_addr in bad_addresses and return_addr != from_addr:
         score += 30; reasons.append("Return-Path address appears in the known-bad sender list")
 
+    # Verified sender: the receiving server confirmed the From domain (DMARC pass), or a valid DKIM
+    # signature belongs to the same organisation as the From address.
+    from_org = url_analysis.registrable_domain(from_domain)
+    sender_verified = bool(from_domain) and score == 0 and (
+        dmarc == "pass" or (dkim == "pass" and url_analysis.registrable_domain(_dkim_domain(auth)) == from_org))
+
     score = min(score, 100)
     verdict = "phishing" if score >= 50 else ("suspicious" if score > 0 else "clean")
     if not reasons:
@@ -143,4 +248,5 @@ def analyze_headers(headers, known_bad_records=()):
         "verdict": verdict, "score": score, "reasons": reasons,
         "spf": spf or "none", "dkim": dkim or "none", "dmarc": dmarc or "none",
         "from_address": from_addr, "from_domain": from_domain,
+        "sender_verified": sender_verified, "sender_org": from_org,
     }

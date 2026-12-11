@@ -7,6 +7,7 @@ import re
 from werkzeug.utils import secure_filename
 import storage
 import email_analysis
+import url_analysis as url_checks  # (module name differs: a route below is called url_analysis)
 import mail_providers
 import os
 import hmac
@@ -102,11 +103,17 @@ _failed_logins = {}  # username -> (failure count, time of first failure)
 # (The old Keras LSTM text_model.h5 + tokenizer.pickle were a mismatched pair and are no longer used;
 #  url_detector.pkl contained only a vectorizer and was never used.)
 email_model = None
+url_model = None   # lexical URL model (backend/url_model/train_url_model.py)
 
 
 def load_models():
-    global email_model
+    global email_model, url_model
     email_model = email_analysis.load_email_model()
+    try:
+        url_model = url_checks.load_url_model()
+    except (OSError, ValueError) as e:
+        url_model = None
+        print(f"WARNING: URL model not loaded ({e}) - link checks will use the trusted-site list only.")
     return email_model
 
 # Flask-Login setup
@@ -310,25 +317,71 @@ def fetch_emails_in_background(provider='gmail'):
     return processed
 
 def analyze_email(email_data):
-    """Score one email with the content model and the header checks (no fabricated values)."""
+    """Combine three independent signals (no fabricated values):
+    1. content model  - does the text read like spam/phishing?
+    2. sender checks  - SPF/DKIM/DMARC, display-name spoofing, known-bad senders
+    3. link checks    - URL model + trusted-site list on every link in the email
+
+    Phishing imitates genuine account notifications, so the content model alone also fires on real
+    ones. A content alarm is therefore weighed against whether the sender is VERIFIED (DMARC pass)
+    and whether the links stay on the sender's own organisation's domain.
+    """
     text = email_analysis.model_input(email_data.get('subject'), email_data.get('_body') or email_data.get('snippet'))
     probability = email_analysis.spam_probability(email_model, text)
     header_result = email_analysis.analyze_headers(email_data.get('_headers', {}),
                                                    storage.recent_phishing_metadata(5000))
+    links = email_data.get('_links') or []
+    link_results = url_checks.assess_urls(url_model, links)
+    bad_links = [r for r in link_results if r['verdict'] == 'malicious']
+    sender_org = header_result.get('sender_org', '')
+    foreign_links = [r['url'] for r in link_results
+                     if url_checks.registrable_domain(url_checks.hostname(r['url'])) != sender_org and r['verdict'] != 'trusted']
 
     content_flag = probability >= email_analysis.SPAM_THRESHOLD
-    header_flag = header_result['verdict'] == 'phishing'
-
+    verified = header_result.get('sender_verified', False)
     reasons = []
+    # A look-alike domain (paypal-secure-verify.com) can pass DMARC for itself: check the sender's domain too.
+    from_domain = header_result.get('from_domain')
+    if from_domain:
+        sender_check = url_checks.assess_urls(url_model, [f"http://{from_domain}/"])[0]
+        if sender_check['verdict'] == 'malicious':
+            verified = False
+            bad_links = bad_links + [dict(sender_check, url=f"sender domain {from_domain}")]
     if content_flag:
-        reasons.append(f"Content model: {probability:.0%} likely spam/phishing")
+        words = email_analysis.top_terms(email_model, text)
+        reasons.append(f"Content model: {probability:.0%} likely spam/phishing"
+                       + (" (words such as: " + ", ".join(words) + ")" if words else ""))
     if header_result['verdict'] != 'clean':
         reasons.extend(header_result['reasons'])
+    for r in bad_links[:3]:
+        reasons.append(f"Link looks malicious ({r['probability']:.0%}): {r['url'][:100]}")
+
+    trusted_sender = verified and sender_org in url_checks.TRUSTED_DOMAINS
+    if header_result['verdict'] == 'phishing' or bad_links:
+        verdict = 'phishing'
+    elif content_flag and not verified:
+        verdict = 'phishing'
+        reasons.append("Sender could not be verified (no DMARC pass)")
+    elif content_flag and trusted_sender and not foreign_links:
+        verdict = 'clean'
+        reasons.append(f"Sender verified as {sender_org} (well-known) and links stay on its own/well-known sites - treated as genuine")
+    elif content_flag:
+        verdict = 'suspicious'
+        reasons.append(f"Sender domain {sender_org} is verified, but it is not a well-known organisation"
+                       if not trusted_sender else f"Sender {sender_org} is verified, but {len(foreign_links)} link(s) lead to other sites")
+    elif header_result['verdict'] == 'suspicious':
+        verdict = 'suspicious'
+    else:
+        verdict = 'clean'
 
     email_data['spam_score'] = round(probability, 4)
     email_data['header_verdict'] = header_result['verdict']
     email_data['header_score'] = header_result['score']
-    email_data['is_phishing'] = bool(content_flag or header_flag)
+    email_data['sender_verified'] = verified
+    email_data['verdict'] = verdict
+    email_data['links_checked'] = len(link_results)
+    email_data['malicious_links'] = [r['url'][:200] for r in bad_links][:10]
+    email_data['is_phishing'] = verdict != 'clean'
     email_data['reasons'] = reasons or ["No warning signs found"]
     email_data['_header_result'] = header_result
     return email_data
@@ -339,6 +392,7 @@ def store_email_analysis(analyzed_email):
     header_result = analyzed_email.pop('_header_result', {})
     analyzed_email.pop('_headers', None)
     analyzed_email.pop('_body', None)          # full body text is never stored
+    analyzed_email.pop('_links', None)         # only the malicious ones are kept (malicious_links)
     storage.upsert_email(analyzed_email)
 
     storage.add_metadata_log({
@@ -361,7 +415,7 @@ def store_email_analysis(analyzed_email):
             "title": f"Suspicious email from {analyzed_email.get('from', 'Unknown')}",
             "description": f"Subject: {analyzed_email.get('subject', '')} - " + "; ".join(analyzed_email['reasons']),
             "date": analyzed_email.get('date', ''),
-            "status": "Phishing" if analyzed_email.get('header_verdict') == 'phishing' or analyzed_email['spam_score'] >= 0.9 else "Suspicious",
+            "status": "Phishing" if analyzed_email.get('verdict') == 'phishing' else "Suspicious",
             "email_id": analyzed_email['id'],
         })
 
@@ -419,9 +473,12 @@ def manual_check():
             return render_template('manual_check.html')
         input_data = input_data[:email_analysis.MAX_BODY_CHARS]
         phishing_prob = email_analysis.spam_probability(email_model, input_data)
-        is_phishing = phishing_prob >= email_analysis.SPAM_THRESHOLD
-        return render_template('manual_check.html', phishing_prob=phishing_prob,
-                               is_phishing=is_phishing, input_data=input_data)
+        link_results = url_checks.assess_urls(url_model, url_checks.extract_links(input_data, limit=20))
+        bad_links = [r for r in link_results if r['verdict'] == 'malicious']
+        is_phishing = phishing_prob >= email_analysis.SPAM_THRESHOLD or bool(bad_links)
+        return render_template('manual_check.html', phishing_prob=phishing_prob, is_phishing=is_phishing,
+                               input_data=input_data, link_results=link_results,
+                               words=email_analysis.top_terms(email_model, input_data))
 
     return render_template('manual_check.html')
 
@@ -508,9 +565,31 @@ def api_capture():
             'from_cache': bool(ev.get('fromCache')),
             'timestamp': _clean_str(ev.get('timestamp'), 40),
         })
+    pages = [d for d in docs if d['type'] in ('main_frame', 'sub_frame')]
+    for doc, result in zip(pages, url_checks.assess_urls(url_model, [d['url'] for d in pages])):
+        doc['url_verdict'] = result['verdict']
+        doc['url_probability'] = round(result['probability'], 4) if result['probability'] is not None else None
+        if result['verdict'] == 'malicious' and doc['type'] == 'main_frame':
+            _alert_once_per_site(doc['url'], result)
     if docs:
         storage.add_traffic_many(docs)
     return jsonify(status='success', stored=len(docs)), 200
+
+
+def _alert_once_per_site(url, result):
+    site = url_checks.registrable_domain(url_checks.hostname(url))
+    today = datetime.datetime.now().strftime('%Y-%m-%d')
+    for alert in storage.recent_alerts(100):
+        if alert.get('site') == site and str(alert.get('date', '')).startswith(today):
+            return
+    storage.add_alert({
+        'title': 'Malicious-looking website visited',
+        'description': f"URL model: {result['reason']} - {url[:200]}",
+        'date': datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
+        'status': 'Suspicious',
+        'url': url,
+        'site': site,
+    })
 
 
 @app.route('/api/page_verdict', methods=['POST'])
@@ -712,8 +791,9 @@ def url_analysis():
     url = body.get("url") if isinstance(body, dict) else None
     if not url or not isinstance(url, str) or len(url) > 2048:
         return jsonify({"error": "A URL (max 2048 characters) is required"}), 400
+    local = url_checks.assess_urls(url_model, [url])[0]
     if not VIRUSTOTAL_API_KEY:
-        return jsonify({"error": "VirusTotal API key is not configured on the server"}), 503
+        return jsonify({"error": "VirusTotal API key is not configured on the server", "local_model": local}), 503
 
     try:
         headers = {"x-apikey": VIRUSTOTAL_API_KEY}
@@ -736,6 +816,7 @@ def url_analysis():
                 result_data = result_response.json()
                 status = result_data.get("data", {}).get("attributes", {}).get("status")
                 if status == "completed":
+                    result_data["local_model"] = local
                     return jsonify(result_data)  # Return the completed analysis
             time.sleep(5)
 
