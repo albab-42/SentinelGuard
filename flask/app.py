@@ -45,8 +45,6 @@ CORS(app, origins=[r"chrome-extension://.*", "http://127.0.0.1:5000", "http://lo
 # is bound to 127.0.0.1 (see app.run at the bottom of this file).
 os.environ.setdefault('OAUTHLIB_INSECURE_TRANSPORT', '1')
 
-UPLOAD_FOLDER = os.path.join(BASE_DIR, 'upload')
-os.makedirs(UPLOAD_FOLDER, exist_ok=True)  # Ensure upload folder exists
 
 VIRUSTOTAL_API_KEY = os.getenv("VIRUSTOTAL_API_KEY") or os.getenv("API_KEY")
 if not VIRUSTOTAL_API_KEY:
@@ -62,7 +60,7 @@ HTTP_TIMEOUT = (10, 60)  # (connect, read) seconds for every outbound request
 # hidden form field "csrf_token" or an "X-CSRFToken" header (fetch calls). Templates get it via
 # {{ csrf_token() }}. The /api/* endpoints are exempt: the extension authenticates them with a
 # pairing token in the Authorization header (no cookies), which a forged cross-site request cannot add.
-CSRF_EXEMPT_ENDPOINTS = {'static', 'api_ping', 'api_capture', 'api_page_verdict'}
+CSRF_EXEMPT_ENDPOINTS = {'static', 'favicon', 'api_ping', 'api_capture', 'api_page_verdict'}
 
 
 def csrf_token():
@@ -72,6 +70,20 @@ def csrf_token():
 
 
 app.jinja_env.globals['csrf_token'] = csrf_token
+
+
+@app.template_filter('localtime')
+def localtime_filter(value):
+    """ISO timestamp (e.g. '2026-12-11T11:49:59.123Z' from the extension) -> local 'YYYY-MM-DD HH:MM:SS'."""
+    if not value:
+        return ''
+    try:
+        moment = datetime.datetime.fromisoformat(str(value).replace('Z', '+00:00'))
+        if moment.tzinfo is not None:
+            moment = moment.astimezone()
+        return moment.strftime('%Y-%m-%d %H:%M:%S')
+    except ValueError:
+        return str(value)[:19].replace('T', ' ')
 
 
 @app.before_request
@@ -221,6 +233,11 @@ def logout():
     session.clear()
     flash('You have been logged out.', 'success')
     return redirect(url_for('login'))
+
+
+@app.route('/favicon.ico')
+def favicon():
+    return app.send_static_file('sentinelguard_logo.png')
 
 
 @app.route('/index')
@@ -581,17 +598,18 @@ def api_capture():
     return jsonify(status='success', stored=len(docs)), 200
 
 
-def _alert_once_per_site(url, result):
+def _alert_once_per_site(url, result, title='Malicious-looking website visited', status='Suspicious', description=None):
+    """Raise at most one alert of each kind per website per day (no flood when a page is revisited)."""
     site = url_checks.registrable_domain(url_checks.hostname(url))
     today = datetime.datetime.now().strftime('%Y-%m-%d')
-    for alert in storage.recent_alerts(100):
-        if alert.get('site') == site and str(alert.get('date', '')).startswith(today):
+    for alert in storage.recent_alerts(200):
+        if alert.get('site') == site and alert.get('title') == title and str(alert.get('date', '')).startswith(today):
             return
     storage.add_alert({
-        'title': 'Malicious-looking website visited',
-        'description': f"URL model: {result['reason']} - {url[:200]}",
+        'title': title,
+        'description': description or f"URL model: {result['reason']} - {url[:200]}",
         'date': datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
-        'status': 'Suspicious',
+        'status': status,
         'url': url,
         'site': site,
     })
@@ -619,13 +637,8 @@ def api_page_verdict():
     }
     storage.add_page_verdict(doc)
     if doc['is_phishing']:
-        storage.add_alert({
-            'title': 'Phishing website warning',
-            'description': f'The browser extension flagged {url[:200]}',
-            'date': datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
-            'status': 'Phishing',
-            'url': url,
-        })
+        _alert_once_per_site(url, None, title='Phishing website warning', status='Phishing',
+                             description=f'The browser extension flagged {url[:200]}')
     return jsonify(status='success'), 200
 
 #---------------------------------------------------------------------------------------------------URL LOGS--------------------------------------------------------------------------------------------------------------------------------
@@ -678,14 +691,6 @@ def stats():
     # If it's a GET request, render the HTML template
     return render_template('stats.html')
     
-def compute_sha256(file_path):
-    sha256_hash = hashlib.sha256()
-    with open(file_path, "rb") as f:
-        for byte_block in iter(lambda: f.read(65536), b""):
-            sha256_hash.update(byte_block)
-    return sha256_hash.hexdigest()
-
-
 def _scan_response(source, sha256, analysis_id, stats, meta):
     """Single response shape for every file-scan outcome (read by templates/stats.html)."""
     return {
@@ -703,7 +708,6 @@ def _scan_response(source, sha256, analysis_id, stats, meta):
 @app.route('/check_file', methods=['POST'])  # old duplicate endpoint, now the same safe handler
 @login_required
 def upload_file():
-    import tempfile
     import time
     if 'file' not in request.files:
         return jsonify({"error": "No file part"}), 400
@@ -714,13 +718,12 @@ def upload_file():
     if not VIRUSTOTAL_API_KEY:
         return jsonify({"error": "VirusTotal API key is not configured on the server"}), 503
 
-    # Never use the client-supplied name as a path: save under a random temp name in upload/.
+    # The file is handled in memory only (max 32 MB, see MAX_CONTENT_LENGTH): it is never written to disk.
+    # (Writing it would also fail on PCs whose antivirus quarantines malware the moment it is saved.)
     safe_name = secure_filename(file.filename) or "upload.bin"
-    fd, file_path = tempfile.mkstemp(dir=UPLOAD_FOLDER, suffix=".tmp")
-    os.close(fd)
     try:
-        file.save(file_path)
-        file_hash = compute_sha256(file_path)
+        content = file.read()
+        file_hash = hashlib.sha256(content).hexdigest()
 
         # 1) Local cache
         cached = storage.get_file_scan(file_hash)
@@ -742,9 +745,10 @@ def upload_file():
             return jsonify(result), 200
 
         # 3) Unknown file: upload it and poll for the analysis.
-        with open(file_path, "rb") as f:
-            files = {"file": (safe_name, f, "application/octet-stream")}
-            upload_response = requests.post(VIRUSTOTAL_UPLOAD_URL, files=files, headers=headers, timeout=HTTP_TIMEOUT)
+        files = {"file": (safe_name, content, "application/octet-stream")}
+        upload_response = requests.post(VIRUSTOTAL_UPLOAD_URL, files=files, headers=headers, timeout=HTTP_TIMEOUT)
+        if upload_response.status_code == 429:
+            return jsonify({"error": "VirusTotal rate limit reached (free key: 4 requests per minute). Try again shortly."}), 429
         analysis_id = upload_response.json().get('data', {}).get('id')
         if not analysis_id:
             return jsonify({"error": "No analysis ID returned from VirusTotal"}), 502
@@ -773,65 +777,107 @@ def upload_file():
         return jsonify(result), 200
 
     except requests.RequestException as e:
+        app.logger.warning("VirusTotal request failed: %s", e)
+        return jsonify({"error": "Could not reach VirusTotal"}), 502
+    except Exception:
+        app.logger.exception("Error during file analysis")
+        return jsonify({"error": "File analysis failed"}), 500
+
+
+@app.route('/check_hash', methods=['POST'])
+@login_required
+def check_hash():
+    """Look up a file hash (MD5, SHA-1 or SHA-256) on VirusTotal - no file needed."""
+    body = request.get_json(silent=True) or {}
+    file_hash = str(body.get('hash', '') if isinstance(body, dict) else '').strip().lower()
+    if not re.fullmatch(r'[0-9a-f]{32}|[0-9a-f]{40}|[0-9a-f]{64}', file_hash):
+        return jsonify({"error": "Enter an MD5 (32), SHA-1 (40) or SHA-256 (64) hexadecimal hash."}), 400
+    if len(file_hash) == 64:
+        cached = storage.get_file_scan(file_hash)
+        if cached:
+            d = cached["details"]
+            return jsonify(_scan_response("cache", file_hash, cached["analysis_id"], d.get("stats"), d.get("meta"))), 200
+    if not VIRUSTOTAL_API_KEY:
+        return jsonify({"error": "VirusTotal API key is not configured on the server"}), 503
+    try:
+        lookup = requests.get(f"{VIRUSTOTAL_FILE_LOOKUP_URL}{file_hash}",
+                              headers={"accept": "application/json", "x-apikey": VIRUSTOTAL_API_KEY}, timeout=HTTP_TIMEOUT)
+    except requests.RequestException as e:
         print(f"VirusTotal request failed: {e}")
         return jsonify({"error": "Could not reach VirusTotal"}), 502
-    except Exception as e:
-        print(f"Error during file analysis: {e}")
-        return jsonify({"error": "File analysis failed"}), 500
-    finally:
-        # Uploaded files are never kept on disk.
-        try:
-            os.remove(file_path)
-        except OSError:
-            pass
+    if lookup.status_code == 404:
+        return jsonify({"error": "VirusTotal has never seen a file with this hash. Upload the file to scan it."}), 404
+    if lookup.status_code == 429:
+        return jsonify({"error": "VirusTotal rate limit reached (free key: 4 lookups per minute). Try again shortly."}), 429
+    if lookup.status_code != 200:
+        return jsonify({"error": f"VirusTotal answered with HTTP {lookup.status_code}"}), 502
+    attributes = lookup.json().get('data', {}).get('attributes', {})
+    stats = attributes.get('last_analysis_stats', {})
+    meta = {k: attributes.get(k) for k in ('md5', 'sha1', 'sha256')}
+    meta['name'] = attributes.get('meaningful_name')
+    sha256 = meta.get('sha256') or file_hash
+    result = _scan_response("virustotal_lookup", sha256, sha256, stats, meta)
+    storage.save_file_scan(sha256, sha256, result["data"]["result"], result["details"])
+    return jsonify(result), 200
+
+
+def _url_response(source, url, analysis_id, stats, local):
+    out = _scan_response(source, None, analysis_id, stats, {"url": url})
+    out["data"]["url"] = url
+    out["local_model"] = local
+    return out
 
 
 # URL Analysis Route
 @app.route('/url_analysis', methods=['POST'])
 @login_required
 def url_analysis():
-    """Route to handle URL analysis with VirusTotal"""
+    """Check a URL: local URL model immediately + VirusTotal (existing report first, new scan if unknown)."""
+    import base64
     import time
     body = request.get_json(silent=True) or {}
-    url = body.get("url") if isinstance(body, dict) else None
-    if not url or not isinstance(url, str) or len(url) > 2048:
+    url = (body.get("url") if isinstance(body, dict) else None) or ""
+    url = url.strip() if isinstance(url, str) else ""
+    if not url or len(url) > 2048:
         return jsonify({"error": "A URL (max 2048 characters) is required"}), 400
+    if not re.match(r'(?i)^[a-z][a-z0-9+.-]*://', url):
+        url = "http://" + url
     local = url_checks.assess_urls(url_model, [url])[0]
     if not VIRUSTOTAL_API_KEY:
         return jsonify({"error": "VirusTotal API key is not configured on the server", "local_model": local}), 503
 
+    headers = {"accept": "application/json", "x-apikey": VIRUSTOTAL_API_KEY}
     try:
-        headers = {"x-apikey": VIRUSTOTAL_API_KEY}
+        # 1) Existing report (instant) - VirusTotal identifies URLs by unpadded base64url.
+        url_id = base64.urlsafe_b64encode(url.encode()).decode().strip("=")
+        report = requests.get(f"{VIRUSTOTAL_URL_SCAN_ENDPOINT}/{url_id}", headers=headers, timeout=HTTP_TIMEOUT)
+        if report.status_code == 200:
+            attributes = report.json().get("data", {}).get("attributes", {})
+            if attributes.get("last_analysis_stats"):
+                return jsonify(_url_response("virustotal_report", url, url_id, attributes["last_analysis_stats"], local)), 200
+        if report.status_code == 429:
+            return jsonify({"error": "VirusTotal rate limit reached (free key: 4 lookups per minute). Try again shortly.",
+                            "local_model": local}), 429
 
-        # Step 1: Submit the URL for analysis
+        # 2) Unknown URL: submit it and poll (max ~60 s)
         response = requests.post(VIRUSTOTAL_URL_SCAN_ENDPOINT, headers=headers, data={"url": url}, timeout=HTTP_TIMEOUT)
         if response.status_code != 200:
-            return jsonify({"error": "Failed to submit URL for analysis"}), 502
-
-        scan_data = response.json()
-        analysis_id = scan_data.get('data', {}).get('id')
+            return jsonify({"error": f"VirusTotal refused the URL (HTTP {response.status_code})", "local_model": local}), 502
+        analysis_id = response.json().get('data', {}).get('id')
         if not analysis_id:
-            return jsonify({"error": "Failed to get analysis ID from VirusTotal"}), 502
-
-        # Step 2: Poll for analysis results (max ~60 s)
-        analysis_url = f"{VIRUSTOTAL_ANALYSIS_URL}{analysis_id}"
+            return jsonify({"error": "Failed to get analysis ID from VirusTotal", "local_model": local}), 502
         for _ in range(12):
-            result_response = requests.get(analysis_url, headers=headers, timeout=HTTP_TIMEOUT)
-            if result_response.status_code == 200:
-                result_data = result_response.json()
-                status = result_data.get("data", {}).get("attributes", {}).get("status")
-                if status == "completed":
-                    result_data["local_model"] = local
-                    return jsonify(result_data)  # Return the completed analysis
+            result = requests.get(f"{VIRUSTOTAL_ANALYSIS_URL}{analysis_id}", headers=headers, timeout=HTTP_TIMEOUT)
+            if result.status_code == 200:
+                attributes = result.json().get("data", {}).get("attributes", {})
+                if attributes.get("status") == "completed":
+                    return jsonify(_url_response("virustotal", url, analysis_id, attributes.get("stats", {}), local)), 200
             time.sleep(5)
-
-        # If the analysis doesn't complete within the timeout
-        return jsonify({"status": "pending", "analysis_id": analysis_id,
-                        "error": "Analysis did not complete in time"}), 202
-
+        return jsonify({"status": "pending", "analysis_id": analysis_id, "local_model": local,
+                        "error": "VirusTotal is still scanning this URL - try again in a minute."}), 202
     except requests.RequestException as e:
         print(f"VirusTotal request failed: {e}")
-        return jsonify({"error": "Could not reach VirusTotal"}), 502
+        return jsonify({"error": "Could not reach VirusTotal", "local_model": local}), 502
 
 @app.route('/refresh_emails', methods=['POST'])
 @login_required

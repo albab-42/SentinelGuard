@@ -2,6 +2,7 @@
 
 <html lang="en">
 <head>
+    <link rel="icon" type="image/png" href="{{ url_for('static', filename='sentinelguard_logo.png') }}"/>
 <meta charset="utf-8"/>
 <meta content="width=device-width, initial-scale=1.0" name="viewport"/>
 <title>Manual Check</title>
@@ -68,7 +69,7 @@
             background-color: #6e80f1;
         }
     </style>
-<link href="https://maxcdn.bootstrapcdn.com/bootstrap/4.5.2/css/bootstrap.min.css" rel="stylesheet"/></head>
+<link href="{{ url_for('static', filename='vendor/bootstrap/css/bootstrap.min.css') }}" rel="stylesheet"/></head>
 <body>
 <h1>Manual Check</h1>
 <form action="/manual_check" method="post">
@@ -94,6 +95,5 @@
   <p style="margin:8px 0 0; font-size:0.85em;">Pasted text has no sender headers, so the sender cannot be verified here.</p>
 </div>
 {% endif %}
-<p style="margin-top:15px;"><a href="/index" style="color:#fff;">Back to Home</a></p>
-<script src="https://ajax.googleapis.com/ajax/libs/jquery/3.5.1/jquery.min.js"></script><script src="https://cdnjs.cloudflare.com/ajax/libs/popper.js/1.16.0/umd/popper.min.js"></script><script src="https://maxcdn.bootstrapcdn.com/bootstrap/4.5.2/js/bootstrap.min.js"></script></body>
+<p style="margin-top:15px;"><a href="/index" style="color:#fff;">Back to Home</a></p></body>
 </html>

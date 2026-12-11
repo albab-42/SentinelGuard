@@ -72,6 +72,12 @@ chrome.tabs.onRemoved.addListener(function (tabId) {
   chrome.storage.session.remove('tab_' + tabId);
 });
 
+// A tab that starts loading something else must not keep showing the previous page's verdict
+// (e.g. going from a checked site to chrome://settings or a PDF, which are never checked).
+chrome.tabs.onUpdated.addListener(function (tabId, changeInfo) {
+  if (changeInfo.status === 'loading') chrome.storage.session.remove('tab_' + tabId);   // re-checked when the page loads
+});
+
 // Exported for automated tests (Node); no effect in the browser.
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = { toModelVector: toModelVector, classifyFeatures: classifyFeatures, FEATURE_ORDER: FEATURE_ORDER };

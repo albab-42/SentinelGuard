@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
+    <link rel="icon" type="image/png" href="{{ url_for('static', filename='sentinelguard_logo.png') }}"/>
     <meta charset="utf-8" />
     <meta content="width=device-width, initial-scale=1.0" name="viewport" />
     <title>Sentinel Guard - Analysis Results</title>
@@ -65,7 +66,7 @@
                 text-decoration: underline;
             }
     </style>
-    <link href="https://maxcdn.bootstrapcdn.com/bootstrap/4.5.2/css/bootstrap.min.css" rel="stylesheet" />
+    <link href="{{ url_for('static', filename='vendor/bootstrap/css/bootstrap.min.css') }}" rel="stylesheet"/>
 </head>
 <body>
     <div class="container">
@@ -78,62 +79,55 @@
         <p><strong>URL - </strong><i id="url"></i></p>
         <hr />
         <h1>Stats</h1>
-        <p><strong>Analysis Id - </strong><i id="analysisId"></i></p>
+        <p><strong>Source - </strong><i id="analysisId"></i></p>
         <p><strong>Total Vendors - </strong><i id="totalVendors"></i></p>
         <div class="stats-grid" id="statsGrid">
             <!-- Stats will be dynamically added here -->
         </div>
     </div>
     <script>
-        // Retrieve the data from localStorage
-        const data = JSON.parse(localStorage.getItem("analysisData"));
+        // Result of a file upload, hash lookup or URL check (stored by static/js/script.js).
+        const data = JSON.parse(localStorage.getItem("analysisData") || "null");
+        const setText = (id, text) => { const el = document.getElementById(id); if (el) el.innerText = text; };
+        const hideRow = (id) => { const el = document.getElementById(id); if (el && el.parentElement) el.parentElement.style.display = "none"; };
 
-        if (!data || (!data.details && !data.data)) {
-            document.body.innerHTML = "<h1>Error: No data found</h1>";
+        if (!data || !data.details || !data.data) {
+            document.querySelector(".container").innerHTML =
+                "<h1>No analysis to show</h1><p>Scan a file, hash or URL on the Malware Check page first.</p>" +
+                "<p><a href='/malware_check'>Go to Malware Check</a></p>";
         } else {
-            let meta = {};
-            let stats = {};
-            let analysis_id = "Unknown";
+            const meta = data.details.meta || {};
+            const stats = data.details.stats || {};
+            const isUrl = !!data.data.url;
+            const sources = { cache: "earlier scan (saved on this computer)", virustotal_lookup: "VirusTotal (known file)",
+                              virustotal: "VirusTotal (new scan)", virustotal_report: "VirusTotal (existing report)" };
 
-            if (data.details) {
-                // Case for data from MongoDB (file upload)
-                meta = data.details.meta || {};
-                stats = data.details.stats || {};
-                analysis_id = data.data.analysis_id || "Unknown";
-            } else if (data.data.attributes) {
-                // Case for hash analysis or URL analysis from VirusTotal
-                const attributes = data.data.attributes;
-                meta = {
-                    md5: attributes.md5 || "N/A",
-                    sha1: attributes.sha1 || "N/A",
-                    sha256: attributes.sha256 || "N/A",
-                };
-                stats = attributes.last_analysis_stats || {};
-                analysis_id = data.data.id || "Unknown";
-            } else if (data.data.links && data.data.id) {
-                // Special case for URL analysis if only analysis ID is returned
-                analysis_id = data.data.id;
+            if (isUrl) { ["md5", "sha1", "sha256"].forEach(hideRow); setText("url", data.data.url); }
+            else {
+                hideRow("url");
+                setText("md5", meta.md5 || "N/A"); setText("sha1", meta.sha1 || "N/A"); setText("sha256", meta.sha256 || data.data.sha256 || "N/A");
+            }
+            setText("analysisId", (sources[data.from] || data.from || "") + (data.data.analysis_id ? " - " + data.data.analysis_id : ""));
+            const total = Object.values(stats).reduce((a, b) => a + (Number(b) || 0), 0);
+            setText("totalVendors", total || "N/A");
+
+            const malicious = stats.malicious || 0, suspicious = stats.suspicious || 0;
+            const statusElement = document.getElementById("status");
+            statusElement.innerText = malicious > 0 ? "Malicious (" + malicious + " vendors)" :
+                                      suspicious > 0 ? "Suspicious (" + suspicious + " vendors)" : "No vendor flagged it";
+            statusElement.classList.add(malicious > 0 ? "malicious" : "benign");
+
+            if (data.local_model) {
+                const verdict = { malicious: "looks MALICIOUS", trusted: "is a well-known site", ok: "shows no warning signs" }[data.local_model.verdict];
+                const p = document.createElement("p");
+                p.innerHTML = "<strong>SentinelGuard URL model - </strong><i></i>";
+                p.querySelector("i").innerText = "the address " + verdict + (data.local_model.probability != null && data.local_model.verdict !== "trusted"
+                    ? " (" + Math.round(data.local_model.probability * 100) + "%)" : "");
+                statusElement.parentElement.after(p);
             }
 
-            // Update the HTML elements
-            document.getElementById("md5").innerText = meta.md5 || "N/A";
-            document.getElementById("sha1").innerText = meta.sha1 || "N/A";
-            document.getElementById("sha256").innerText = meta.sha256 || "N/A";
-
-            document.getElementById("analysisId").innerText = analysis_id;
-            document.getElementById("totalVendors").innerText =
-                (stats.undetected || 0) + (stats.malicious || 0) + (stats.harmless || 0) || "N/A";
-
-            // Set the status
-            const statusElement = document.getElementById("status");
-            const maliciousCount = stats.malicious || 0;
-            const statusText = maliciousCount > 0 ? "Malicious" : "Benign";
-            statusElement.innerText = statusText;
-            statusElement.classList.add(maliciousCount > 0 ? "malicious" : "benign");
-
-            // Display stats in the grid
             const statsGrid = document.getElementById("statsGrid");
-            statsGrid.innerHTML = ""; // Clear any existing stats
+            statsGrid.innerHTML = "";
             for (const [key, value] of Object.entries(stats)) {
                 const statBox = document.createElement("div");
                 statBox.classList.add("stat-box");
@@ -147,9 +141,5 @@
             }
         }
     </script>
-
-    <script src="https://ajax.googleapis.com/ajax/libs/jquery/3.5.1/jquery.min.js"></script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/popper.js/1.16.0/umd/popper.min.js"></script>
-    <script src="https://maxcdn.bootstrapcdn.com/bootstrap/4.5.2/js/bootstrap.min.js"></script>
 </body>
 </html>

@@ -17,6 +17,9 @@ chrome.tabs.query({ currentWindow: true, active: true }, function (tabs) {
   if (!tab) return showUnavailable('No active tab.');
   chrome.storage.session.get('tab_' + tab.id, function (items) {
     var record = items['tab_' + tab.id];
+    // Stale record (tab moved to another site, e.g. via a single-page-app navigation) -> do not show it.
+    var origin = function (u) { try { return new URL(u).origin; } catch (e) { return null; } };
+    if (record && tab.url !== undefined && origin(record.url) !== origin(tab.url)) record = null;
     if (!record) {
       return showUnavailable('This page has not been checked (browser pages and local files are skipped). ' +
                              'Reload the page to check it.');

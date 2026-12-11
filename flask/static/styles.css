@@ -82,22 +82,8 @@ th, td {
     text-align: left;
 }
 
-/* Set the column widths to match 6:1:2:1 ratio */
-th:nth-child(1), td:nth-child(1) {
-    width: 60%;
-}
-
-th:nth-child(2), td:nth-child(2) {
-    width: 10%;
-}
-
-th:nth-child(3), td:nth-child(3) {
-    width: 20%;
-}
-
-th:nth-child(4), td:nth-child(4) {
-    width: 10%;
-}
+/* Column widths are set per page (each log table has different columns). */
+td { word-wrap: break-word; overflow-wrap: anywhere; }
 
 th {
     background-color: #f2f2f2;

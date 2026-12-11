@@ -165,9 +165,15 @@ classifies them, and phishing pages get a red warning bar. When paired, the dash
 address with the URL model and raises at most one alert per suspicious site per day.
 
 ### Files and URLs (VirusTotal)
-**File scan** checks the file's SHA-256 against VirusTotal first and uploads only unknown files (max 32 MB). Results
-are cached locally. **URL check** returns the local URL model's opinion immediately, plus the VirusTotal verdict when a
-key is configured.
+The **Malware Check** page has three tabs:
+
+* **File** - computes the file's SHA-256 and asks VirusTotal about it first; only unknown files are uploaded (max 32 MB).
+  The file is handled in memory and never written to disk. Results are cached locally.
+* **Hash** - looks up an MD5, SHA-1 or SHA-256 hash without needing the file.
+* **URL** - uses VirusTotal's existing report for the address when there is one (instant), otherwise submits a new scan.
+  The local URL model's opinion is always shown as well, and is still given when no VirusTotal key is configured.
+
+A free VirusTotal key allows 4 requests per minute; the page says so when the limit is reached.
 
 ---
 
@@ -217,8 +223,8 @@ the extension: real-world accuracy through the extension's own code went from **
 * **CSRF protection** on every form and dashboard request. HttpOnly + SameSite cookies. CORS limited to the extension
   and the local dashboard.
 * **Extension API** uses its own pairing token (only a SHA-256 hash is stored), with validated, size-limited batches.
-* Binds to **127.0.0.1** only; debug mode off by default. Uploads are scanned from a temporary file that is deleted
-  afterwards. Every outbound request has a timeout.
+* Binds to **127.0.0.1** only; debug mode off by default. Uploaded files are processed in memory and never
+  saved. Every outbound request has a timeout.
 
 ---
 

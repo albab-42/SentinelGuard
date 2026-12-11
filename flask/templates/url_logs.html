@@ -2,9 +2,10 @@
 
 <html lang="en">
 <head>
+    <link rel="icon" type="image/png" href="{{ url_for('static', filename='sentinelguard_logo.png') }}"/>
 <meta charset="utf-8"/>
 <meta content="width=device-width, initial-scale=1.0" name="viewport"/>
-<title>Email Logs</title>
+<title>URL Logs</title>
 <link href="{{ url_for('static', filename='styles.css') }}" rel="stylesheet"/>
 <style>
         * {
@@ -17,7 +18,7 @@
         body {
             font-family: Arial, sans-serif;
             background: linear-gradient(-135deg, #7d95e6, #0c1858);
-            color: #00000;
+            color: #000000;
             margin: 0;
             padding: 0;
             font-size: calc(1em + 4px);
@@ -60,7 +61,7 @@
 
         .table-container {
             width: 100%;
-            color: #00000;
+            color: #000000;
             margin-top: 30px;
         }
         
@@ -86,26 +87,14 @@
             background-color: #f9f9f9;
         }
         
-        th:nth-child(1), td:nth-child(1) {
-            width: 40%; /* URL column */
-        }
-        
-        th:nth-child(2), td:nth-child(2) {
-            width: 20%; /* Source IP column */
-        }
-        
-        th:nth-child(3), td:nth-child(3) {
-            width: 20%; /* Destination IP column */
-        }
-        
-        th:nth-child(4), td:nth-child(4) {
-            width: 10%; /* Status Code column */
-        }
-        
-        th:nth-child(5), td:nth-child(5) {
-            width: 10%; /* Phishing Result column */
-        }
-              
+        /* Time | URL | Method/Type | Server IP | Status | Checks */
+        th:nth-child(1), td:nth-child(1) { width: 13%; }
+        th:nth-child(2), td:nth-child(2) { width: 37%; }
+        th:nth-child(3), td:nth-child(3) { width: 12%; }
+        th:nth-child(4), td:nth-child(4) { width: 13%; word-break: break-all; }
+        th:nth-child(5), td:nth-child(5) { width: 7%; }
+        th:nth-child(6), td:nth-child(6) { width: 18%; }
+
 .sidebar {
     width: 375px; /* Increased by 1.5x */
     background: linear-gradient(to left, #7d95e6, #0c1858); /* Gradient background */
@@ -176,7 +165,7 @@
             max-width: 200px;
         }
     </style>
-<link href="https://maxcdn.bootstrapcdn.com/bootstrap/4.5.2/css/bootstrap.min.css" rel="stylesheet"/></head>
+<link href="{{ url_for('static', filename='vendor/bootstrap/css/bootstrap.min.css') }}" rel="stylesheet"/></head>
 <body>
 <!-- Sidebar -->
 <div class="sidebar">
@@ -204,7 +193,7 @@
 <tbody id="log-results">
                         {% for url in urls %}
                         <tr>
-<td>{{ (url.timestamp or '')[:19] | replace('T', ' ') }}</td>
+<td>{{ url.timestamp | localtime }}</td>
 <td style="word-break: break-all;">{{ url.url }}</td>
 <td>{{ url.method or '' }}{% if url.type %} / {{ url.type }}{% endif %}</td>
 <td>{{ url.destination_ip or '' }}</td>
@@ -221,6 +210,5 @@
 </div>
 <a class="btn" href="/index">Back to Home</a>
 </div>
-</div>
-<script src="https://ajax.googleapis.com/ajax/libs/jquery/3.5.1/jquery.min.js"></script><script src="https://cdnjs.cloudflare.com/ajax/libs/popper.js/1.16.0/umd/popper.min.js"></script><script src="https://maxcdn.bootstrapcdn.com/bootstrap/4.5.2/js/bootstrap.min.js"></script></body>
+</div></body>
 </html>

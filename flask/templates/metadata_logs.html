@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
+    <link rel="icon" type="image/png" href="{{ url_for('static', filename='sentinelguard_logo.png') }}"/>
     <meta name="csrf-token" content="{{ csrf_token() }}"/>
     <meta charset="utf-8" />
     <meta content="width=device-width, initial-scale=1.0" name="viewport" />
@@ -149,8 +150,19 @@
             margin: 0 auto 20px;
             max-width: 200px;
         }
+        th, td { font-size: 13px; padding: 8px !important; }
+        /* From | Return Path | Domain | Subject | SPF | DKIM | Received | Timestamp | Result | Reason */
+        th:nth-child(1), td:nth-child(1) { width: 14%; }
+        th:nth-child(2), td:nth-child(2) { width: 11%; }
+        th:nth-child(3), td:nth-child(3) { width: 10%; }
+        th:nth-child(4), td:nth-child(4) { width: 14%; }
+        th:nth-child(5), td:nth-child(5), th:nth-child(6), td:nth-child(6) { width: 6%; }
+        th:nth-child(7), td:nth-child(7) { width: 9%; }
+        th:nth-child(8), td:nth-child(8) { width: 9%; }
+        th:nth-child(9), td:nth-child(9) { width: 7%; }
+        th:nth-child(10), td:nth-child(10) { width: 14%; }
     </style>
-    <link href="https://maxcdn.bootstrapcdn.com/bootstrap/4.5.2/css/bootstrap.min.css" rel="stylesheet" />
+    <link href="{{ url_for('static', filename='vendor/bootstrap/css/bootstrap.min.css') }}" rel="stylesheet"/>
 </head>
 <body>
     <!-- Sidebar -->
@@ -170,7 +182,6 @@
                     <table>
                         <thead>
                             <tr>
-                                <th>Email ID</th>
                                 <th>From</th>
                                 <th>Return Path</th>
                                 <th>Domain</th>
@@ -187,22 +198,21 @@
                             {% if metadata_logs %}
                             {% for metadata in metadata_logs %}
                             <tr>
-                                <td>{{ metadata.get('email_id', 'Unknown') }}</td>
-                                <td>{{ metadata.get('from', 'Unknown')[:150] }}...</td>
-                                <td>{{ metadata.get('return_path', 'Unknown')[:150] }}...</td>
-                                <td>{{ metadata.get('domain', 'Unknown') }}</td>
-                                <td>{{ metadata.get('subject', 'No Subject')[:150] }}...</td>
-                                <td>{{ metadata.get('spf', 'Unknown')[:150] }}...</td>
-                                <td>{{ metadata.get('dkim', 'Unknown')[:150] }}...</td>
-                                <td>{{ metadata.get('received', 'Unknown')[:150] }}...</td>
-                                <td>{{ metadata.get('timestamp', 'Unknown') }}</td>
-                                <td>{{ metadata.get('result', 'Unknown') }}</td>
-                                <td>{{ metadata.get('reason', 'Unknown')[:150] }}...</td>
+                                <td>{{ (metadata.get('from') or 'Unknown') | string | truncate(150, True, '...', 0) }}</td>
+                                <td>{{ (metadata.get('return_path') or 'Unknown') | string | truncate(150, True, '...', 0) }}</td>
+                                <td>{{ metadata.get('domain') or 'Unknown' }}</td>
+                                <td>{{ (metadata.get('subject') or 'No Subject') | string | truncate(150, True, '...', 0) }}</td>
+                                <td>{{ (metadata.get('spf') or 'Unknown') | string | truncate(150, True, '...', 0) }}</td>
+                                <td>{{ (metadata.get('dkim') or 'Unknown') | string | truncate(150, True, '...', 0) }}</td>
+                                <td>{{ (metadata.get('received') or 'Unknown') | string | truncate(150, True, '...', 0) }}</td>
+                                <td>{{ metadata.get('timestamp') or 'Unknown' }}</td>
+                                <td>{{ metadata.get('result') or 'Unknown' }}</td>
+                                <td>{{ (metadata.get('reason') or 'Unknown') | string | truncate(400, True, '...', 0) }}</td>
                             </tr>
                             {% endfor %}
                             {% else %}
                             <tr>
-                                <td colspan="11" style="text-align: center;">No metadata captured yet.</td>
+                                <td colspan="10" style="text-align: center;">No metadata captured yet.</td>
                             </tr>
                             {% endif %}
                         </tbody>
