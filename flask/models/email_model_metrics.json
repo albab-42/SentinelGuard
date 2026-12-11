@@ -1,0 +1,29 @@
+{
+  "model": "TF-IDF (1-2 grams) + LogisticRegression(class_weight=balanced)",
+  "positive_class": "spam (label 1)",
+  "decision_threshold": 0.5,
+  "dataset": "backend/dataset/emails.csv",
+  "rows_raw": 5728,
+  "rows_after_dedup": 5695,
+  "split": "stratified 80/20, random_state=42",
+  "train_rows": 4556,
+  "test_rows": 1139,
+  "cv5_f1_mean": 0.9886,
+  "cv5_f1_std": 0.0041,
+  "test": {
+    "accuracy": 0.9939,
+    "precision": 0.9819,
+    "recall": 0.9927,
+    "f1": 0.9873,
+    "roc_auc": 0.9999,
+    "confusion_matrix": {
+      "tn": 860,
+      "fp": 5,
+      "fn": 2,
+      "tp": 272
+    }
+  },
+  "limitations": "Spam corpus, not phishing-specific; trained on body text with a 'Subject:' prefix.",
+  "sklearn_version": "1.6.0",
+  "trained_at": "2026-12-11T15:19:14"
+}

@@ -184,7 +184,7 @@
                                 <td>{{ email.subject }}</td>
                                 <td>{{ email.date }}</td>
                                 <td>{{ email.snippet }}</td>
-                                <td>{{ 'Safe' if not email.is_phishing else 'Unsafe' }}</td>
+                                <td title="{{ (email.reasons or []) | join('; ') }}">{{ 'Safe' if not email.is_phishing else 'Unsafe' }}{% if email.spam_score is number %} ({{ '%.0f' % (email.spam_score * 100) }}%){% endif %}</td>
                             </tr>
                             {% endfor %}
                             {% else %}
@@ -238,12 +238,14 @@
                     // Email fields are attacker-controlled: build cells with textContent, never innerHTML.
                     data.emails.forEach(email => {
                         const row = document.createElement('tr');
-                        [email.from, email.subject, email.date, email.snippet,
-                         email.is_phishing ? 'Unsafe' : 'Safe'].forEach(value => {
+                        const verdict = (email.is_phishing ? 'Unsafe' : 'Safe') +
+                            (typeof email.spam_score === 'number' ? ' (' + Math.round(email.spam_score * 100) + '%)' : '');
+                        [email.from, email.subject, email.date, email.snippet, verdict].forEach(value => {
                             const cell = document.createElement('td');
                             cell.textContent = value == null ? '' : String(value);
                             row.appendChild(cell);
                         });
+                        row.lastChild.title = (email.reasons || []).join('; ');
                         tableBody.appendChild(row);
                     });
                 } else {

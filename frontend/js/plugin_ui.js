@@ -20,11 +20,11 @@ chrome.tabs.query({ currentWindow: true, active: true }, function(tabs){
             featureList.appendChild(newFeature);
         }
         
+        // Score = share of page features that look legitimate (no adjustments).
         $("#site_score").text(parseInt(legitimatePercent)+"%");
         if(isPhish) {
             $("#res-circle").css("background", "#ff8b66");
             $("#site_msg").text("Warning!! You're being phished.");
-            $("#site_score").text(parseInt(legitimatePercent)-20+"%");
         }
     });
     

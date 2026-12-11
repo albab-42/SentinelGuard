@@ -4,17 +4,10 @@ from flask_login import LoginManager, UserMixin, login_user, login_required, log
 from werkzeug.security import generate_password_hash, check_password_hash
 import requests
 from flask_cors import CORS
-import pandas as pd
-import email
 import re
-import tensorflow as tf
-import pickle
-from tensorflow.keras.preprocessing.text import Tokenizer
-from tensorflow.keras.preprocessing.sequence import pad_sequences
-import string
-from nltk.corpus import stopwords
 from werkzeug.utils import secure_filename
 import storage
+import email_analysis
 from flask import session
 from google_auth_oauthlib.flow import Flow
 from googleapiclient.discovery import build
@@ -76,41 +69,16 @@ HTTP_TIMEOUT = (10, 60)  # (connect, read) seconds for every outbound request
 # Accounts are created through /register; there is no built-in default account.
 
 
-def makeTokens(f):
-    tkns_BySlash = str(f.encode('utf-8')).split('/')
-    total_Tokens = []
-    for i in tkns_BySlash:
-        tokens = str(i).split('-')
-        tkns_ByDot = []
-        for j in range(0,len(tokens)):
-            temp_Tokens = str(tokens[j]).split('.')
-            tkns_ByDot = tkns_ByDot + temp_Tokens
-        total_Tokens = total_Tokens + tokens + tkns_ByDot
-    total_Tokens = list(set(total_Tokens))
-    if 'com' in total_Tokens:
-        total_Tokens.remove('com')
-    return total_Tokens
-
-# Function to load datasets
-#def load_datasets():
- #   phishing_data = pd.read_csv("emails.csv")
-  #  url_data = pd.read_csv("urldata.csv")
-   # return phishing_data, url_data
-
-# Function to load pre-trained models
-TEXT_MODEL_PATH = os.path.join(BASE_DIR, 'text_model.h5')
-TOKENIZER_PATH = os.path.join(BASE_DIR, 'tokenizer.pickle')
+# Email/text model: TF-IDF + Logistic Regression, trained by backend/email_model/train_email_model.py.
+# (The old Keras LSTM text_model.h5 + tokenizer.pickle were a mismatched pair and are no longer used;
+#  url_detector.pkl contained only a vectorizer and was never used.)
+email_model = None
 
 
 def load_models():
-    # url_detector.pkl is no longer loaded: it only contains a TF-IDF vectorizer (no classifier),
-    # nothing used it, and unpickling a 29 MB file at startup is an unnecessary risk.
-    # Pickle files execute code when loaded - only ever load model files from this project.
-    phishing_model = tf.keras.models.load_model(TEXT_MODEL_PATH)
-    url_model = None
-    with open(TOKENIZER_PATH, 'rb') as handle:
-        tokenizer = pickle.load(handle)
-    return phishing_model, url_model, tokenizer
+    global email_model
+    email_model = email_analysis.load_email_model()
+    return email_model
 
 # Flask-Login setup
 login_manager = LoginManager()
@@ -174,6 +142,13 @@ def login():
 
     return render_template('login.html')
 
+@app.route('/logout')
+def logout():
+    logout_user()
+    session.clear()  # also forgets the Gmail authorisation for this browser session
+    flash('You have been logged out.', 'success')
+    return redirect(url_for('login'))
+
 @app.route('/index')
 @login_required
 def index():
@@ -196,19 +171,14 @@ def oauth2callback():
         return redirect(url_for('login'))
     credentials = flow.credentials
     session['credentials'] = credentials_to_dict(credentials)
-    fetch_emails_in_background()
+    try:
+        fetch_emails_in_background()
+    except Exception as e:
+        print(f"Initial Gmail fetch failed: {e}")
+        flash('Connected to Gmail, but fetching emails failed. Use "Refresh Emails" to retry.', 'danger')
     return redirect(url_for('index'))
 
 #---------------------------------------------------------------------------------------------------KEMAIL MODELS--------------------------------------------------------------------------------------------------------------------------------
-
-def safe_encode(text):
-    if not text:
-        return 'Unknown'
-    try:
-        return text.encode('utf-8', errors='ignore').decode('utf-8')
-    except Exception as e:
-        print(f"Encoding error: {e}")
-        return 'Encoding Error'
 
 def credentials_to_dict(credentials):
     return {
@@ -225,232 +195,139 @@ def credentials_to_dict(credentials):
 
 def extract_email_fields(msg):
     """
-    Extract relevant fields from the Gmail API message object.
+    Extract the fields shown in the dashboard plus the full body text (used only for scoring,
+    never stored) from a Gmail API message object (format='full').
     """
-    headers = msg.get('payload', {}).get('headers', [])
-    
-    # Helper function to fetch header values
-    def get_header_value(header_name):
-        return next((header['value'] for header in headers if header['name'].lower() == header_name.lower()), 'Unknown')
+    payload = msg.get('payload', {}) or {}
+    raw_headers = {}
+    for header in payload.get('headers', []) or []:
+        raw_headers.setdefault(header.get('name', ''), header.get('value', ''))
+    headers_lower = {k.lower(): v for k, v in raw_headers.items()}
 
-    # Helper function to truncate lengthy strings
+    def get_header_value(header_name):
+        return headers_lower.get(header_name.lower(), 'Unknown')
+
+    # Helper function to truncate lengthy strings (display only)
     def truncate_field(value, limit=120):
         if isinstance(value, str) and len(value) > limit:
             return value[:limit] + "..."
         return value
 
-    # Extract fields
-    from_field = truncate_field(get_header_value('From'))
-    return_path = truncate_field(get_header_value('Return-Path'))
-    spf = truncate_field(get_header_value('Received-SPF'))
-    dkim = truncate_field(get_header_value('ARC-Authentication-Results'))
-    received = truncate_field(get_header_value('Received'))
-    subject_field = truncate_field(get_header_value('Subject'))
+    from_field = get_header_value('From')
+    _, from_addr = email_analysis.sender_address(from_field)
 
-    # Extract domain from 'From' field
-    if from_field != 'Unknown' and '@' in from_field:
-        domain = from_field.split('@')[-1].split('>')[0].strip()
-    else:
-        domain = 'Unknown'
-
-    # Internal date
     date_field = msg.get('internalDate', None)
     date_str = (
         datetime.datetime.fromtimestamp(int(date_field) / 1000).strftime('%Y-%m-%d %H:%M:%S')
         if date_field else 'Unknown'
     )
 
-    # Snippet
-    email_body = truncate_field(msg.get('snippet', 'No Snippet'))
-
-    # Create the email dictionary
-    email_data = {
+    return {
         'id': msg.get('id', 'Unknown'),
-        'snippet': email_body,
+        'snippet': truncate_field(html.unescape(msg.get('snippet', '') or 'No Snippet')),
         'date': date_str,
-        'from': from_field,
-        'subject': subject_field,
-        'return_path': return_path,
-        'domain': domain,
-        'spf': spf,
-        'dkim': dkim,
-        'received': received,
-        'is_phishing': False
+        'from': truncate_field(from_field),
+        'subject': truncate_field(get_header_value('Subject')),
+        'return_path': truncate_field(get_header_value('Return-Path')),
+        'domain': email_analysis.domain_of(from_addr) or 'Unknown',
+        'spf': truncate_field(get_header_value('Received-SPF')),
+        'dkim': truncate_field(get_header_value('Authentication-Results')
+                               if 'authentication-results' in headers_lower
+                               else get_header_value('ARC-Authentication-Results')),
+        'received': truncate_field(get_header_value('Received')),
+        # not stored - used for analysis only:
+        '_headers': raw_headers,
+        '_body': email_analysis.extract_gmail_body(payload),
+        'is_phishing': False,
     }
 
-    return email_data
 
 def fetch_emails_in_background():
     """
-    Fetch the last 20 emails from Gmail, process them, and store them in the database.
+    Fetch the last 20 emails from Gmail, analyse them, and store the results locally.
+    Returns the number of emails processed; raises if Gmail is not connected.
     """
-    try:
-        # Ensure credentials are available
-        credentials = Credentials(**session['credentials'])
-        service = build('gmail', 'v1', credentials=credentials)
+    if 'credentials' not in session:
+        raise RuntimeError("Gmail is not connected - log in again to authorise Gmail access.")
+    credentials = Credentials(**session['credentials'])
+    service = build('gmail', 'v1', credentials=credentials)
 
-        # Fetch the last 20 messages
-        results = service.users().messages().list(userId='me', maxResults=20, labelIds=['INBOX']).execute()
-        messages = results.get('messages', [])
+    results = service.users().messages().list(userId='me', maxResults=20, labelIds=['INBOX']).execute()
+    messages = results.get('messages', [])
 
-        # Remove all existing emails to avoid duplicates (single local user per install)
-        storage.clear_emails()
+    # Remove all existing emails to avoid duplicates (single local user per install)
+    storage.clear_emails()
 
-        for message in messages:
-            try:
-                # Fetch the full message details
-                msg = service.users().messages().get(userId='me', id=message['id'], format='full').execute()
+    processed = 0
+    for message in messages:
+        try:
+            msg = service.users().messages().get(userId='me', id=message['id'], format='full').execute()
+            analyzed_email = analyze_email(extract_email_fields(msg))
+            store_email_analysis(analyzed_email)
+            processed += 1
+        except Exception as e:
+            print(f"Error processing email ID {message.get('id', 'Unknown')}: {e}")
 
-                # Extract email fields using the updated function
-                email_data = extract_email_fields(msg)
-
-                # Perform phishing analysis
-                analyzed_email = analyze_email(email_data)
-
-                # Insert into the email collection (upsert to handle duplicates)
-                storage.upsert_email(analyzed_email)
-
-                # If the email is phishing, analyze its metadata and store it
-                metadata_entry = {
-                        "email_id": analyzed_email['id'],
-                        "from": analyzed_email.get('from', 'Unknown'),
-                        "return_path": analyzed_email.get('return_path', 'Unknown'),
-                        "domain": analyzed_email.get('domain', 'Unknown'),
-                        "subject": analyzed_email.get('subject', 'No Subject'),
-                        "received": analyzed_email.get('received', 'Unknown'),
-                        "spf": analyzed_email.get('spf', 'Unknown'),
-                        "dkim": analyzed_email.get('dkim', 'Unknown'),
-                        "snippet": analyzed_email.get('snippet', 'No Snippet'),
-                        "timestamp": datetime.datetime.now(),
-                        "result": ("does not match with phishing data"),
-                        "reason": ("No significant match found."),
-                    }
-                storage.add_metadata_log(metadata_entry)
-                if analyzed_email['is_phishing']:
-                    metadata_analysis = analyze_email_metadata(analyzed_email)
-                    metadata_entry = {
-                        "result": metadata_analysis.get('match_status', 'Unknown'),
-                        "reason": metadata_analysis.get('reason', 'Unknown'),
-                    }
-                    # Insert the metadata into the metadata collection
-                    storage.add_phishing_metadata(metadata_entry)
-                    storage.add_alert(metadata_entry)
-            except Exception as e:
-                print(f"Error processing email ID {message.get('id', 'Unknown')}: {e}")
-        
-        print("Emails processed and stored in the database.")
-    except Exception as e:
-        print(f"Error in fetch_emails_in_background: {e}")
-
+    print(f"{processed} emails processed and stored.")
+    return processed
 
 
 def analyze_email(email_data):
-    email_body = email_data.get('body', '')
-    email_sequences = tokenizer.texts_to_sequences([email_body])
-    if not email_sequences or not email_sequences[0]:  # Handle empty sequences
-        email_sequences = [[0]]
-    email_padded = pad_sequences(email_sequences, maxlen=200)
-    is_phishing_email = (phishing_model.predict(email_padded)[0][0] < 0.5)
-    email_data['is_phishing'] = bool(is_phishing_email)
+    """Score one email with the content model and the header checks (no fabricated values)."""
+    text = email_analysis.model_input(email_data.get('subject'), email_data.get('_body') or email_data.get('snippet'))
+    probability = email_analysis.spam_probability(email_model, text)
+    header_result = email_analysis.analyze_headers(email_data.get('_headers', {}),
+                                                   storage.recent_phishing_metadata(5000))
 
-    # Extract URLs and analyze them
-    #urls = extract_urls(email_body)
-  #  url_results = []
-    #for url in urls:
-       # preprocessed_url = preprocess_url(url)
-       # is_phishing_url = url_model.predict([preprocessed_url])[0]
-        #url_results.append({
-       #     'url': url,
-       #     'is_phishing': bool(is_phishing_url)
-      #  })
-  #  email_data['urls'] = url_results
+    content_flag = probability >= email_analysis.SPAM_THRESHOLD
+    header_flag = header_result['verdict'] == 'phishing'
 
-    # Prepare metadata entry
-    print(is_phishing_email)
-    if is_phishing_email:
-        metadata_analysis = analyze_email_metadata(email_data)
-        metadata_entry = {
-            "email_id": email_data['id'],
-            "threadId": email_data.get('threadId', 'Unknown'),
-            "labelIds": email_data.get('labelIds', []),
-            "sizeEstimate": email_data.get('sizeEstimate', 0),
-            "from": email_data.get('from', 'Unknown'),
-            "received": email_data.get('received', 'Unknown'),
-            "subject": email_data.get('subject', 'No Subject'),
-            "snippet": email_data.get('snippet', 'No Snippet'),
-            "headers": email_data.get('headers', []),
-            "spf": email_data.get('spf', 'Unknown'),
-            "dkim": email_data.get('dkim', 'Unknown'),
-            "ip_addresses": email_data.get('ip_addresses', []),
-            "timestamp": datetime.datetime.now(),
-            "result": metadata_analysis.get('match_status', 'Unknown'),
-            "reason": metadata_analysis.get('reason', 'Unknown')
-        }
-        storage.add_phishing_metadata(metadata_entry)
+    reasons = []
+    if content_flag:
+        reasons.append(f"Content model: {probability:.0%} likely spam/phishing")
+    if header_result['verdict'] != 'clean':
+        reasons.extend(header_result['reasons'])
 
-    # Metadata entry is stored only if the email is flagged as phishing
-   
-
+    email_data['spam_score'] = round(probability, 4)
+    email_data['header_verdict'] = header_result['verdict']
+    email_data['header_score'] = header_result['score']
+    email_data['is_phishing'] = bool(content_flag or header_flag)
+    email_data['reasons'] = reasons or ["No warning signs found"]
+    email_data['_header_result'] = header_result
     return email_data
 
 
-def analyze_email_metadata(email_data):
-    analysis_result = {
-        "is_suspicious": email_data.get('is_phishing'),
-        "match_status": "does not match with phishing data",
-        "confidence_score": 0,
-        "matched_fields": [],
-        "reason": "No significant match found."
-    }
+def store_email_analysis(analyzed_email):
+    """Persist the analysed email, its header-analysis log row and (if flagged) an alert."""
+    header_result = analyzed_email.pop('_header_result', {})
+    analyzed_email.pop('_headers', None)
+    analyzed_email.pop('_body', None)          # full body text is never stored
+    storage.upsert_email(analyzed_email)
 
-    fields_to_check = ['from', 'received', 'spf', 'dkim', 'ip_addresses']
-    field_weights = {
-        'from': 1,
-        'received': 1,
-        'spf': 2,
-        'dkim': 2,
-        'ip_addresses': 1
-    }
+    storage.add_metadata_log({
+        "email_id": analyzed_email['id'],
+        "from": analyzed_email.get('from', 'Unknown'),
+        "return_path": analyzed_email.get('return_path', 'Unknown'),
+        "domain": analyzed_email.get('domain', 'Unknown'),
+        "subject": analyzed_email.get('subject', 'No Subject'),
+        "received": analyzed_email.get('received', 'Unknown'),
+        "spf": header_result.get('spf', 'none'),
+        "dkim": header_result.get('dkim', 'none'),
+        "dmarc": header_result.get('dmarc', 'none'),
+        "timestamp": datetime.datetime.now(),
+        "result": header_result.get('verdict', 'unknown'),
+        "reason": "; ".join(header_result.get('reasons', [])),
+    })
 
-    max_possible_score = sum(field_weights.values())
+    if analyzed_email['is_phishing']:
+        storage.add_alert({
+            "title": f"Suspicious email from {analyzed_email.get('from', 'Unknown')}",
+            "description": f"Subject: {analyzed_email.get('subject', '')} - " + "; ".join(analyzed_email['reasons']),
+            "date": analyzed_email.get('date', ''),
+            "status": "Phishing" if analyzed_email.get('header_verdict') == 'phishing' or analyzed_email['spam_score'] >= 0.9 else "Suspicious",
+            "email_id": analyzed_email['id'],
+        })
 
-    # Fetch only the last 100 records sorted by timestamp
-    recent_records = storage.recent_phishing_metadata(100)
-
-    for record in recent_records:
-        match_count = 0
-        matched_fields = []
-
-        # Compare fields between email data and database records
-        for field in fields_to_check:
-            if email_data.get(field) and record.get(field):
-                if email_data[field] == record[field]:
-                    match_count += field_weights.get(field, 1)
-                    matched_fields.append(field)
-
-        confidence_score = (match_count / max_possible_score) * 100
-        if confidence_score > analysis_result['confidence_score']:
-            analysis_result['confidence_score'] = confidence_score
-            analysis_result['matched_fields'] = matched_fields
-            analysis_result['reason'] = f"Matched fields: {', '.join(matched_fields)}"
-
-    # Determine the match status based on the confidence score
-    if analysis_result['confidence_score'] > 30:
-        analysis_result['is_suspicious'] = True
-        analysis_result['match_status'] = "phishing"
-    elif analysis_result['confidence_score'] > 0:
-        analysis_result['is_suspicious'] = True
-        analysis_result['match_status'] = "could be phishing"
-
-    # Set default confidence score and reason for non-phishing emails
-    if email_data.get('is_phishing', False):
-        analysis_result['confidence_score'] = 100
-        analysis_result['reason'] = "Flagged as phishing based on model prediction"
-    else:
-        analysis_result['confidence_score'] = 0
-        analysis_result['reason'] = "Not flagged as phishing"
-
-    return analysis_result
 
 @app.route('/metadata_logs', methods=['GET'])
 @login_required
@@ -496,26 +373,23 @@ def alerts():
 
 
 @app.route('/manual_check', methods=['GET', 'POST'])
+@login_required
 def manual_check():
     if request.method == 'POST':
-        input_data = request.form['manualInput']
-        phishing_prob = detect_phishing(input_data, phishing_model, tokenizer)
-        input_features, vectorizer = preprocess_url(input_data)
-        #url_prob = detect_url(input_data, url_model, vectorizer, pd.DataFrame())
-        if phishing_prob > 0.9:
-            print("The message is predicted to be phishing.")
-        else:
-            print("The message is predicted to be not phishing.")
-        return render_template('manual_check.html', phishing_prob=phishing_prob ,input_data=input_data)
-    
+        input_data = (request.form.get('manualInput') or '').strip()
+        if not input_data:
+            flash('Paste some email or message text to check.', 'danger')
+            return render_template('manual_check.html')
+        input_data = input_data[:email_analysis.MAX_BODY_CHARS]
+        phishing_prob = email_analysis.spam_probability(email_model, input_data)
+        is_phishing = phishing_prob >= email_analysis.SPAM_THRESHOLD
+        return render_template('manual_check.html', phishing_prob=phishing_prob,
+                               is_phishing=is_phishing, input_data=input_data)
+
     return render_template('manual_check.html')
 
 
-live_traffic_data = [
-    # Sample data to test
-    {'url': 'http://example.com', 'timestamp': '2024-09-30 12:00:00', 'status_code': 200, 'response_time': '120ms'},
-    {'url': 'http://another-site.com', 'timestamp': '2024-09-30 12:01:00', 'status_code': 404, 'response_time': '150ms'},
-]
+live_traffic_data = []  # newest captured requests (in memory); full history is in SQLite
     
 #---------------------------------------------------------------------------------------------------LIVE TRAFFIC--------------------------------------------------------------------------------------------------------------------------------
 #-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
@@ -772,93 +646,25 @@ def url_analysis():
         print(f"VirusTotal request failed: {e}")
         return jsonify({"error": "Could not reach VirusTotal"}), 502
 
-# Helper functions
-def extract_urls(text):
-    url_regex = re.compile(r'http[s]?://\S+')
-    return url_regex.findall(text)
-
-def extract_email_data(details):
-    return {
-        'domain': extract_domain(details.get('url')),
-        'ip': details.get('ip', 'Unavailable'),
-        'subject': extract_subject(details.get('responseBody', '')),
-        'date': details.get('timestamp', ''),
-        'phishing': 'Unknown'
-    }
-
-def extract_domain(url):
-    try:
-        domain = re.search(r'://(www\.)?([^/]+)', url).group(2)
-        return domain
-    except:
-        return 'Unknown'
-
-
-def extract_subject(response_body):
-    match = re.search(r'Subject:\s*(.*)', response_body, re.IGNORECASE)
-    return match.group(1) if match else 'No Subject'
-
-def preprocess_text(text):
-    stop_words = set(stopwords.words('english'))
-    text = text.translate(str.maketrans('', '', string.punctuation))
-    text = text.lower()
-    text = ' '.join([word for word in text.split() if word not in stop_words])
-    return text
-
-def detect_phishing(input_text, model, tokenizer):
-    input_sequences = tokenizer.texts_to_sequences([input_text])
-    input_padded = pad_sequences(input_sequences, maxlen=200)
-    phishing_prob = model.predict(input_padded)[0][0]
-    return phishing_prob
-
-
 @app.route('/refresh_emails', methods=['POST'])
 @login_required
 def refresh_emails():
     try:
-        # Fetch new emails
-        fetch_emails_in_background()
-
-        # Fetch the most recent email entry
-        latest_email = storage.latest_email()
-
-        if latest_email:
-            # Force the first email fetched to be flagged as phishing
-            # (pre-existing demo behaviour - scheduled for removal in Phase 2 step 2)
-            storage.set_email_phishing(latest_email['id'], True)
-
-        return jsonify({'status': 'success', 'message': 'Emails refreshed successfully.'}), 200
+        count = fetch_emails_in_background()
+        flagged = sum(1 for e in storage.list_emails() if e.get('is_phishing'))
+        return jsonify({'status': 'success',
+                        'message': f'Checked {count} emails: {flagged} flagged as suspicious.'}), 200
+    except RuntimeError as e:          # Gmail not connected
+        return jsonify({'status': 'error', 'message': str(e)}), 401
     except Exception as e:
-        return jsonify({'status': 'error', 'message': str(e)}), 500
+        print(f"Refresh failed: {e}")
+        return jsonify({'status': 'error', 'message': 'Could not fetch emails from Gmail.'}), 502
 
-    
-def preprocess_url(url):
-    url_features = {
-        'length': len(url),
-        'num_digits': sum(char.isdigit() for char in url),
-        'num_letters': sum(char.isalpha() for char in url),
-        'num_special_chars': sum(not char.isalnum() for char in url)
-    }
-    with open(TOKENIZER_PATH, 'rb') as handle:
-        vectorizer = pickle.load(handle)
-    input_features = vectorizer.transform([url])
-    return input_features, vectorizer
 
-def detect_url(url, model, vectorizer, url_data):
-    input_features = preprocess_url(url)
-    prediction = model.predict(input_features)
-    return prediction[0]
+# Models load once, when the app starts (works with "python app.py" and "flask run").
+load_models()
 
-def get_geolocation(ip_address):
-    try:
-        response = requests.get(f'https://ipapi.co/{ip_address}/json/', timeout=HTTP_TIMEOUT)
-        return response.json()
-    except Exception as e:
-        print(f"Error getting geolocation for IP {ip_address}: {e}")
-        return {'error': str(e)}
-
-if __name__ == '__main__':  
-    phishing_model, url_model, tokenizer = load_models()
+if __name__ == '__main__':
     # Debug mode is OFF unless FLASK_DEBUG=1 is set in flask/.env (never enable it on a shared network).
     debug_mode = os.getenv('FLASK_DEBUG', '0') == '1'
     # Bound to localhost only: the dashboard and API are not reachable from other machines.

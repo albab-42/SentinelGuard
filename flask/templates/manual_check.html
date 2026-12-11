@@ -72,9 +72,21 @@
 <body>
 <h1>Manual Check</h1>
 <form action="/manual_check" method="post">
-<label for="manualInput">Enter text or URL:</label><br/>
-<textarea cols="50" id="manualInput" name="manualInput" rows="4"></textarea><br/>
+<label for="manualInput">Paste an email or message to check:</label><br/>
+<textarea cols="50" id="manualInput" name="manualInput" rows="6">{{ input_data or '' }}</textarea><br/>
 <input type="submit" value="Check"/>
 </form>
+{% with messages = get_flashed_messages() %}{% for m in messages %}
+<p style="color:#fff; margin-top:15px;">{{ m }}</p>
+{% endfor %}{% endwith %}
+{% if phishing_prob is defined %}
+<div style="margin-top:20px; padding:15px 25px; border-radius:8px; color:#fff; text-align:center;
+            background: {{ '#d9534f' if is_phishing else '#3c9a5f' }};">
+  <h2 style="margin:0;">{{ 'Likely spam / phishing' if is_phishing else 'Looks safe' }}</h2>
+  <p style="margin:5px 0 0;">Spam/phishing probability: {{ '%.0f' % (phishing_prob * 100) }}%</p>
+  <p style="margin:5px 0 0; font-size:0.85em;">Text-content model only; links and attachments are not checked here.</p>
+</div>
+{% endif %}
+<p style="margin-top:15px;"><a href="/index" style="color:#fff;">Back to Home</a></p>
 <script src="https://ajax.googleapis.com/ajax/libs/jquery/3.5.1/jquery.min.js"></script><script src="https://cdnjs.cloudflare.com/ajax/libs/popper.js/1.16.0/umd/popper.min.js"></script><script src="https://maxcdn.bootstrapcdn.com/bootstrap/4.5.2/js/bootstrap.min.js"></script></body>
 </html>

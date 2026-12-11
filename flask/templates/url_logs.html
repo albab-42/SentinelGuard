@@ -207,7 +207,7 @@
 <td>{{ url.source_ip }}</td>
 <td>{{ url.destination_ip }}</td>
 <td>{{ url.status_code }}</td>
-<td>{{ 'Phishing' if url.is_phishing else 'Safe' }}</td>
+<td>{% if url.is_phishing is defined %}{{ 'Phishing' if url.is_phishing else 'Safe' }}{% else %}Not analysed{% endif %}</td>
 </tr>
                         {% else %}
                         <tr>
