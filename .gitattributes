@@ -1,0 +1,5 @@
+# Third-party libraries and reference material: excluded from GitHub's language statistics.
+flask/static/vendor/** linguist-vendored
+flask/static/fonts/** linguist-vendored
+docs/** linguist-documentation
+*.arff linguist-generated
