@@ -54,6 +54,15 @@ CREATE TABLE IF NOT EXISTS traffic (
     timestamp  TEXT NOT NULL,
     data       TEXT NOT NULL
 );
+-- Connected mailbox accounts (one per provider: 'gmail', later 'outlook').
+-- OAuth tokens live here on this machine, never in the browser cookie.
+CREATE TABLE IF NOT EXISTS mail_accounts (
+    provider     TEXT PRIMARY KEY,
+    account      TEXT,
+    credentials  TEXT NOT NULL,
+    connected_at TEXT NOT NULL,
+    updated_at   TEXT NOT NULL
+);
 -- VirusTotal file results cached by SHA-256 (was 'Results' + 'Details')
 CREATE TABLE IF NOT EXISTS file_scans (
     sha256      TEXT PRIMARY KEY,
@@ -89,9 +98,17 @@ def _connect():
             if not _initialised:
                 conn.execute("PRAGMA journal_mode=WAL")
                 conn.executescript(_SCHEMA)
+                _migrate(conn)
                 conn.commit()
                 _initialised = True
     return conn
+
+
+def _migrate(conn):
+    """Small in-place upgrades for databases created by earlier versions."""
+    email_cols = {row[1] for row in conn.execute("PRAGMA table_info(email_logs)")}
+    if "provider" not in email_cols:
+        conn.execute("ALTER TABLE email_logs ADD COLUMN provider TEXT DEFAULT 'gmail'")
 
 
 def _query_docs(sql, params=()):
@@ -104,6 +121,11 @@ def get_user(username):
     with _connect() as conn:
         row = conn.execute("SELECT username, password_hash FROM users WHERE username = ?", (username,)).fetchone()
     return dict(row) if row else None
+
+
+def user_count():
+    with _connect() as conn:
+        return conn.execute("SELECT COUNT(*) FROM users").fetchone()[0]
 
 
 def create_user(username, password_hash):
@@ -120,16 +142,21 @@ def create_user(username, password_hash):
 
 
 # ---------------------------------------------------------------- email logs
-def clear_emails():
+def clear_emails(provider=None):
+    """Delete stored emails - all of them, or only those from one provider."""
     with _connect() as conn:
-        conn.execute("DELETE FROM email_logs")
+        if provider:
+            conn.execute("DELETE FROM email_logs WHERE provider = ?", (provider,))
+        else:
+            conn.execute("DELETE FROM email_logs")
 
 
 def upsert_email(email_doc):
+    provider = email_doc.get("provider") or "gmail"
     with _connect() as conn:
         conn.execute(
-            "INSERT OR REPLACE INTO email_logs (email_id, date, data) VALUES (?, ?, ?)",
-            (str(email_doc.get("id")), email_doc.get("date"), _dumps(email_doc)),
+            "INSERT OR REPLACE INTO email_logs (email_id, date, data, provider) VALUES (?, ?, ?, ?)",
+            (f"{provider}:{email_doc.get('id')}", email_doc.get("date"), _dumps(email_doc), provider),
         )
 
 
@@ -142,13 +169,38 @@ def latest_email():
     return docs[0] if docs else None
 
 
-def set_email_phishing(email_id, is_phishing):
+# ---------------------------------------------------------------- connected mail accounts
+def save_mail_account(provider, account, credentials):
+    now = _now()
     with _connect() as conn:
-        row = conn.execute("SELECT data FROM email_logs WHERE email_id = ?", (str(email_id),)).fetchone()
-        if row:
-            doc = json.loads(row["data"])
-            doc["is_phishing"] = bool(is_phishing)
-            conn.execute("UPDATE email_logs SET data = ? WHERE email_id = ?", (_dumps(doc), str(email_id)))
+        existing = conn.execute("SELECT connected_at FROM mail_accounts WHERE provider = ?", (provider,)).fetchone()
+        conn.execute(
+            "INSERT OR REPLACE INTO mail_accounts (provider, account, credentials, connected_at, updated_at) "
+            "VALUES (?, ?, ?, ?, ?)",
+            (provider, account, _dumps(credentials), existing["connected_at"] if existing else now, now),
+        )
+
+
+def get_mail_account(provider):
+    with _connect() as conn:
+        row = conn.execute("SELECT * FROM mail_accounts WHERE provider = ?", (provider,)).fetchone()
+    if not row:
+        return None
+    return {"provider": row["provider"], "account": row["account"],
+            "credentials": json.loads(row["credentials"]),
+            "connected_at": row["connected_at"], "updated_at": row["updated_at"]}
+
+
+def list_mail_accounts():
+    """Connected accounts WITHOUT their credentials (safe to show in the UI)."""
+    with _connect() as conn:
+        rows = conn.execute("SELECT provider, account, connected_at, updated_at FROM mail_accounts").fetchall()
+    return [dict(r) for r in rows]
+
+
+def delete_mail_account(provider):
+    with _connect() as conn:
+        conn.execute("DELETE FROM mail_accounts WHERE provider = ?", (provider,))
 
 
 # ---------------------------------------------------------------- generic append-only logs

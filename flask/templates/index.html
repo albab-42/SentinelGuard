@@ -231,6 +231,29 @@
         <div class="custom-container">
 
             <h1 class="custom-title">Welcome to Dashboard</h1>
+            {% include "_flashes.html" %}
+
+            <!-- Connected mailboxes -->
+            <div class="mail-accounts" style="display:flex; gap:12px; flex-wrap:wrap; justify-content:center; margin:10px 0 20px;">
+                {% for name, module in providers.items() %}
+                {% set acct = accounts.get(name) %}
+                <div style="background:rgba(255,255,255,0.12); color:#fff; padding:10px 16px; border-radius:8px; min-width:260px;">
+                    <strong>{{ module.LABEL }}</strong>:
+                    {% if acct %}
+                        connected as <em>{{ acct.account }}</em>
+                        <form action="{{ url_for('disconnect_mail', provider=name) }}" method="post" style="display:inline;"
+                              onsubmit="return confirm('Disconnect {{ module.LABEL }} and delete its stored emails from this computer?');">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+                            <button type="submit" style="margin-left:8px; background:none; border:1px solid #fff; color:#fff; border-radius:4px; padding:2px 8px; cursor:pointer;">Disconnect</button>
+                        </form>
+                    {% else %}
+                        not connected
+                        <a href="{{ url_for('connect_mail', provider=name) }}"
+                           style="margin-left:8px; background:#fff; color:#0c1858; border-radius:4px; padding:3px 10px; text-decoration:none;">Connect {{ module.LABEL }}</a>
+                    {% endif %}
+                </div>
+                {% endfor %}
+            </div>
 
             <div class="grid-container">
                 <div class="grid-item">

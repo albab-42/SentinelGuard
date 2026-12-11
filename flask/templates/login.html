@@ -144,10 +144,12 @@
 
         <!-- Form Section -->
         <div class="form-container">
-            <form action="/login" class="login100-form" method="POST">
+            <form action="" class="login100-form" method="POST">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
                 <span class="login100-form-title">
                     Login
                 </span>
+                {% include "_flashes.html" %}
                 <div class="wrap-input100">
                     <input class="input100" name="username" placeholder="Username" type="text" />
                     <span class="focus-input100"></span>
@@ -167,10 +169,12 @@
                         Login
                     </button>
                 </div>
+                {% if registration_open %}
                 <div class="text-center p-t-12">
-                    <span class="txt1">Don't have an account?</span>
-                    <a class="txt2" href="/register">Register</a>
+                    <span class="txt1">First time on this computer?</span>
+                    <a class="txt2" href="/register">Create the account</a>
                 </div>
+                {% endif %}
             </form>
         </div>
     </div>

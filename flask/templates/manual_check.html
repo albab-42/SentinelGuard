@@ -72,6 +72,7 @@
 <body>
 <h1>Manual Check</h1>
 <form action="/manual_check" method="post">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
 <label for="manualInput">Paste an email or message to check:</label><br/>
 <textarea cols="50" id="manualInput" name="manualInput" rows="6">{{ input_data or '' }}</textarea><br/>
 <input type="submit" value="Check"/>

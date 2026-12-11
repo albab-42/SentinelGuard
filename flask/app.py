@@ -1,5 +1,4 @@
-from importlib import metadata
-from flask import Flask, request, jsonify, render_template, redirect, url_for, flash, get_flashed_messages
+from flask import Flask, request, jsonify, render_template, redirect, url_for, flash, get_flashed_messages, session
 from flask_login import LoginManager, UserMixin, login_user, login_required, logout_user, current_user
 from werkzeug.security import generate_password_hash, check_password_hash
 import requests
@@ -8,15 +7,14 @@ import re
 from werkzeug.utils import secure_filename
 import storage
 import email_analysis
-from flask import session
-from google_auth_oauthlib.flow import Flow
-from googleapiclient.discovery import build
-from google.oauth2.credentials import Credentials 
-from flask import Flask, request, session
+import mail_providers
 import os
-import html
+import hmac
+import secrets
+import time
 import datetime
 import hashlib
+from urllib.parse import urlparse
 from dotenv import load_dotenv
 
 
@@ -26,14 +24,11 @@ from dotenv import load_dotenv
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 load_dotenv(os.path.join(BASE_DIR, '.env'))
 
-MAX_SEQUENCE_LENGTH = 3000  # Define the maximum sequence length
-
 app = Flask(__name__)
 
 _secret_key = os.getenv('SECRET_KEY')
 if not _secret_key:
-    import secrets as _secrets
-    _secret_key = _secrets.token_hex(32)
+    _secret_key = secrets.token_hex(32)
     print("WARNING: SECRET_KEY not set in flask/.env - using a temporary key; logins reset on restart.")
 app.secret_key = _secret_key
 app.config.update(
@@ -45,10 +40,6 @@ app.config.update(
 # Only the extension and the local dashboard may call the API cross-origin.
 CORS(app, origins=[r"chrome-extension://.*", "http://127.0.0.1:5000", "http://localhost:5000"])
 
-CLIENT_SECRETS_FILE = os.getenv('GOOGLE_CLIENT_SECRETS_FILE') or os.path.join(BASE_DIR, 'client_secret.json')
-if not os.path.isabs(CLIENT_SECRETS_FILE):
-    CLIENT_SECRETS_FILE = os.path.join(BASE_DIR, CLIENT_SECRETS_FILE)
-SCOPES = ['https://www.googleapis.com/auth/gmail.readonly']
 # Google's OAuth library refuses plain-http redirects; allowed here ONLY because the app
 # is bound to 127.0.0.1 (see app.run at the bottom of this file).
 os.environ.setdefault('OAUTHLIB_INSECURE_TRANSPORT', '1')
@@ -65,8 +56,43 @@ VIRUSTOTAL_ANALYSIS_URL = "https://www.virustotal.com/api/v3/analyses/"
 VIRUSTOTAL_URL_SCAN_ENDPOINT = "https://www.virustotal.com/api/v3/urls"
 HTTP_TIMEOUT = (10, 60)  # (connect, read) seconds for every outbound request
 
+#---------------------------------------------------------------------------------------------------CSRF PROTECTION--------------------------------------------------------------------------------------------------------------------------------
+# Every state-changing request from the dashboard must carry the per-session token, either as a
+# hidden form field "csrf_token" or an "X-CSRFToken" header (fetch calls). Templates get it via
+# {{ csrf_token() }}. /capture is exempt: it is called by the extension (own auth in step 4).
+CSRF_EXEMPT_ENDPOINTS = {'capture', 'static'}
+
+
+def csrf_token():
+    if '_csrf' not in session:
+        session['_csrf'] = secrets.token_urlsafe(32)
+    return session['_csrf']
+
+
+app.jinja_env.globals['csrf_token'] = csrf_token
+
+
+@app.before_request
+def csrf_protect():
+    if not app.config.get('CSRF_ENABLED', True):  # only ever disabled by automated tests
+        return None
+    if request.method not in ('POST', 'PUT', 'PATCH', 'DELETE') or request.endpoint in CSRF_EXEMPT_ENDPOINTS:
+        return None
+    sent = request.headers.get('X-CSRFToken') or request.form.get('csrf_token') or ''
+    expected = session.get('_csrf', '')
+    if expected and hmac.compare_digest(sent, expected):
+        return None
+    if request.headers.get('X-CSRFToken') is not None or request.is_json or not request.form:
+        return jsonify(status='error', error='Security token missing or expired - reload the page and try again.'), 400
+    flash('Your session expired - please try again.', 'danger')
+    return redirect(request.path)
+
 #---------------------------------------------------------------------------------------------------LOGIN AND MODELS--------------------------------------------------------------------------------------------------------------------------------
-# Accounts are created through /register; there is no built-in default account.
+# One dedicated user per installation: /register works only until the first account exists.
+MIN_PASSWORD_LENGTH = 8
+LOCKOUT_ATTEMPTS = 5
+LOCKOUT_SECONDS = 300
+_failed_logins = {}  # username -> (failure count, time of first failure)
 
 
 # Email/text model: TF-IDF + Logistic Regression, trained by backend/email_model/train_email_model.py.
@@ -84,6 +110,10 @@ def load_models():
 login_manager = LoginManager()
 login_manager.init_app(app)
 login_manager.login_view = 'login'
+login_manager.login_message = 'Please log in to continue.'
+login_manager.login_message_category = 'danger'
+
+
 class User(UserMixin):
     def __init__(self, username, password_hash):
         self.id = username
@@ -92,6 +122,7 @@ class User(UserMixin):
     def get_id(self):
         return self.id
 
+
 @login_manager.user_loader
 def load_user(username):
     user_data = storage.get_user(username)
@@ -99,178 +130,181 @@ def load_user(username):
         return User(username, user_data['password_hash'])
     return None
 
+
+def registration_open():
+    return storage.user_count() == 0
+
+
 @app.route('/register', methods=['GET', 'POST'])
 def register():
+    if not registration_open():
+        flash('This SentinelGuard installation already has its user. Please log in.', 'danger')
+        return redirect(url_for('login'))
     if request.method == 'POST':
-        username = request.form['username']
-        password = request.form['password']
-        
-        # Debug logging
-        print(f"Attempting to register user: {username}")
-
+        username = (request.form.get('username') or '').strip()
+        password = request.form.get('password') or ''
+        confirm = request.form.get('confirm_password')
+        if not re.fullmatch(r'[A-Za-z0-9_.@-]{3,64}', username):
+            flash('Username must be 3-64 characters (letters, digits, _ . @ -).', 'danger')
+            return redirect(url_for('register'))
+        if len(password) < MIN_PASSWORD_LENGTH:
+            flash(f'Password must be at least {MIN_PASSWORD_LENGTH} characters.', 'danger')
+            return redirect(url_for('register'))
+        if confirm is not None and confirm != password:
+            flash('Passwords do not match.', 'danger')
+            return redirect(url_for('register'))
         if not storage.create_user(username, generate_password_hash(password)):
             flash('Username already exists!', 'danger')
             return redirect(url_for('register'))
-        print(f"User {username} successfully registered")
-        flash('Registration successful!', 'success')
+        flash('Account created - you can log in now.', 'success')
         return redirect(url_for('login'))
-    
+
     return render_template('register.html')
+
+
+def _is_locked(username):
+    count, first = _failed_logins.get(username, (0, 0))
+    if count >= LOCKOUT_ATTEMPTS and time.time() - first < LOCKOUT_SECONDS:
+        return True
+    if time.time() - first >= LOCKOUT_SECONDS:
+        _failed_logins.pop(username, None)
+    return False
+
+
+def _safe_next(target):
+    """Only allow redirects to paths on this site (prevents open redirects)."""
+    if target and target.startswith('/') and not target.startswith('//') and not urlparse(target).netloc:
+        return target
+    return url_for('index')
+
 
 @app.route('/', methods=['GET', 'POST'])
 @app.route('/login', methods=['GET', 'POST'])
 def login():
+    if current_user.is_authenticated and request.method == 'GET':
+        return redirect(url_for('index'))
     if request.method == 'POST':
-        username = request.form['username']
-        password = request.form['password']
-        
-        print(f"Attempting login for user: {username}")
-        user = load_user(username)
-        
-        if user and check_password_hash(user.password_hash, password):
-            login_user(user)
-            print(f"Login successful for user: {username}")
-            flash('Login successful!', 'success')
-            flow = Flow.from_client_secrets_file(CLIENT_SECRETS_FILE, scopes=SCOPES)
-            flow.redirect_uri = url_for('oauth2callback', _external=True)
-            authorization_url, state = flow.authorization_url(access_type='offline', include_granted_scopes='true')
-            session['state'] = state  # Store state in session
-            return redirect(authorization_url)
-        else:
-            print(f"Login failed for user: {username}")
-            flash('Invalid username or password', 'danger')
+        username = (request.form.get('username') or '').strip()
+        password = request.form.get('password') or ''
 
-    return render_template('login.html')
+        if _is_locked(username):
+            flash(f'Too many failed attempts. Try again in {LOCKOUT_SECONDS // 60} minutes.', 'danger')
+            return render_template('login.html', registration_open=registration_open())
+
+        user = load_user(username)
+        if user and check_password_hash(user.password_hash, password):
+            _failed_logins.pop(username, None)
+            session.clear()           # fresh session on login (prevents session fixation)
+            login_user(user)
+            return redirect(_safe_next(request.args.get('next')))
+
+        count, first = _failed_logins.get(username, (0, time.time()))
+        _failed_logins[username] = (count + 1, first)
+        flash('Invalid username or password', 'danger')
+
+    return render_template('login.html', registration_open=registration_open())
+
 
 @app.route('/logout')
 def logout():
     logout_user()
-    session.clear()  # also forgets the Gmail authorisation for this browser session
+    session.clear()
     flash('You have been logged out.', 'success')
     return redirect(url_for('login'))
+
 
 @app.route('/index')
 @login_required
 def index():
-    messages = get_flashed_messages(with_categories=True)
-    return render_template('index.html', messages=messages)
+    accounts = {a['provider']: a for a in storage.list_mail_accounts()}
+    return render_template('index.html', accounts=accounts, providers=mail_providers.PROVIDERS)
+
+#---------------------------------------------------------------------------------------------------MAIL ACCOUNTS--------------------------------------------------------------------------------------------------------------------------------
+# OAuth tokens are stored in the local database (storage.mail_accounts), never in the browser cookie.
+
+@app.route('/connect/<provider>')
+@login_required
+def connect_mail(provider):
+    try:
+        module = mail_providers.get(provider)
+    except KeyError:
+        flash('Unknown mail provider.', 'danger')
+        return redirect(url_for('index'))
+    if not module.is_configured():
+        flash(f'{module.LABEL} is not set up on this installation (missing OAuth client file).', 'danger')
+        return redirect(url_for('index'))
+    auth_url, state = module.authorization_url(url_for('oauth2callback', _external=True))
+    session['oauth_state'] = state
+    session['oauth_provider'] = provider
+    return redirect(auth_url)
+
 
 @app.route('/oauth2callback')
+@login_required
 def oauth2callback():
-    print(f"Session State: {session.get('state')}")
-    if 'state' not in session:
-        flash('State not found in session. Please try again.', 'danger')
-        return redirect(url_for('login'))
-    flow = Flow.from_client_secrets_file(CLIENT_SECRETS_FILE, scopes=SCOPES, state=session['state'])
-    flow.redirect_uri = url_for('oauth2callback', _external=True)
-    authorization_response = request.url
+    state = session.pop('oauth_state', None)
+    provider = session.pop('oauth_provider', None)
+    if not state or not provider or request.args.get('state') != state:
+        flash('Mailbox connection expired or was not started here. Please try again.', 'danger')
+        return redirect(url_for('index'))
+    module = mail_providers.get(provider)
     try:
-        flow.fetch_token(authorization_response=authorization_response)
+        credentials = module.exchange_code(request.url, state, url_for('oauth2callback', _external=True))
+        account = module.account_address(credentials)
     except Exception as e:
-        flash(f'Failed to fetch token: {e}', 'danger')
-        return redirect(url_for('login'))
-    credentials = flow.credentials
-    session['credentials'] = credentials_to_dict(credentials)
+        print(f"{module.LABEL} authorisation failed: {e}")
+        flash(f'Could not connect {module.LABEL}. Please try again.', 'danger')
+        return redirect(url_for('index'))
+    storage.save_mail_account(provider, account, credentials)
+    flash(f'{module.LABEL} connected: {account}', 'success')
     try:
-        fetch_emails_in_background()
+        fetch_emails_in_background(provider)
     except Exception as e:
-        print(f"Initial Gmail fetch failed: {e}")
-        flash('Connected to Gmail, but fetching emails failed. Use "Refresh Emails" to retry.', 'danger')
+        print(f"Initial {module.LABEL} fetch failed: {e}")
+        flash('Connected, but fetching emails failed. Use "Refresh Emails" to retry.', 'danger')
+    return redirect(url_for('index'))
+
+
+@app.route('/disconnect/<provider>', methods=['POST'])
+@login_required
+def disconnect_mail(provider):
+    try:
+        module = mail_providers.get(provider)
+    except KeyError:
+        flash('Unknown mail provider.', 'danger')
+        return redirect(url_for('index'))
+    storage.delete_mail_account(provider)
+    storage.clear_emails(provider)
+    flash(f'{module.LABEL} disconnected and its stored emails removed from this computer.', 'success')
     return redirect(url_for('index'))
 
 #---------------------------------------------------------------------------------------------------KEMAIL MODELS--------------------------------------------------------------------------------------------------------------------------------
 
-def credentials_to_dict(credentials):
-    return {
-        'token': credentials.token,
-        'refresh_token': credentials.refresh_token,
-        'token_uri': credentials.token_uri,
-        'client_id': credentials.client_id,
-        'client_secret': credentials.client_secret,
-        'scopes': credentials.scopes
-    } 
-    
-
-
-
-def extract_email_fields(msg):
+def fetch_emails_in_background(provider='gmail'):
     """
-    Extract the fields shown in the dashboard plus the full body text (used only for scoring,
-    never stored) from a Gmail API message object (format='full').
+    Fetch recent emails from one connected mailbox, analyse them, and store the results locally.
+    Returns the number of emails processed; raises RuntimeError if that mailbox is not connected.
     """
-    payload = msg.get('payload', {}) or {}
-    raw_headers = {}
-    for header in payload.get('headers', []) or []:
-        raw_headers.setdefault(header.get('name', ''), header.get('value', ''))
-    headers_lower = {k.lower(): v for k, v in raw_headers.items()}
+    module = mail_providers.get(provider)
+    account = storage.get_mail_account(provider)
+    if not account:
+        raise RuntimeError(f"{module.LABEL} is not connected - use 'Connect {module.LABEL}' on the dashboard.")
 
-    def get_header_value(header_name):
-        return headers_lower.get(header_name.lower(), 'Unknown')
+    messages, refreshed = module.fetch_recent(account['credentials'], limit=20)
+    if refreshed != account['credentials']:
+        storage.save_mail_account(provider, account['account'], refreshed)  # keep renewed tokens
 
-    # Helper function to truncate lengthy strings (display only)
-    def truncate_field(value, limit=120):
-        if isinstance(value, str) and len(value) > limit:
-            return value[:limit] + "..."
-        return value
-
-    from_field = get_header_value('From')
-    _, from_addr = email_analysis.sender_address(from_field)
-
-    date_field = msg.get('internalDate', None)
-    date_str = (
-        datetime.datetime.fromtimestamp(int(date_field) / 1000).strftime('%Y-%m-%d %H:%M:%S')
-        if date_field else 'Unknown'
-    )
-
-    return {
-        'id': msg.get('id', 'Unknown'),
-        'snippet': truncate_field(html.unescape(msg.get('snippet', '') or 'No Snippet')),
-        'date': date_str,
-        'from': truncate_field(from_field),
-        'subject': truncate_field(get_header_value('Subject')),
-        'return_path': truncate_field(get_header_value('Return-Path')),
-        'domain': email_analysis.domain_of(from_addr) or 'Unknown',
-        'spf': truncate_field(get_header_value('Received-SPF')),
-        'dkim': truncate_field(get_header_value('Authentication-Results')
-                               if 'authentication-results' in headers_lower
-                               else get_header_value('ARC-Authentication-Results')),
-        'received': truncate_field(get_header_value('Received')),
-        # not stored - used for analysis only:
-        '_headers': raw_headers,
-        '_body': email_analysis.extract_gmail_body(payload),
-        'is_phishing': False,
-    }
-
-
-def fetch_emails_in_background():
-    """
-    Fetch the last 20 emails from Gmail, analyse them, and store the results locally.
-    Returns the number of emails processed; raises if Gmail is not connected.
-    """
-    if 'credentials' not in session:
-        raise RuntimeError("Gmail is not connected - log in again to authorise Gmail access.")
-    credentials = Credentials(**session['credentials'])
-    service = build('gmail', 'v1', credentials=credentials)
-
-    results = service.users().messages().list(userId='me', maxResults=20, labelIds=['INBOX']).execute()
-    messages = results.get('messages', [])
-
-    # Remove all existing emails to avoid duplicates (single local user per install)
-    storage.clear_emails()
-
+    storage.clear_emails(provider)  # keep only the latest batch per mailbox
     processed = 0
     for message in messages:
         try:
-            msg = service.users().messages().get(userId='me', id=message['id'], format='full').execute()
-            analyzed_email = analyze_email(extract_email_fields(msg))
-            store_email_analysis(analyzed_email)
+            store_email_analysis(analyze_email(message))
             processed += 1
         except Exception as e:
             print(f"Error processing email ID {message.get('id', 'Unknown')}: {e}")
 
-    print(f"{processed} emails processed and stored.")
+    print(f"{module.LABEL}: {processed} emails processed and stored.")
     return processed
-
 
 def analyze_email(email_data):
     """Score one email with the content model and the header checks (no fabricated values)."""
@@ -649,16 +683,24 @@ def url_analysis():
 @app.route('/refresh_emails', methods=['POST'])
 @login_required
 def refresh_emails():
-    try:
-        count = fetch_emails_in_background()
-        flagged = sum(1 for e in storage.list_emails() if e.get('is_phishing'))
-        return jsonify({'status': 'success',
-                        'message': f'Checked {count} emails: {flagged} flagged as suspicious.'}), 200
-    except RuntimeError as e:          # Gmail not connected
-        return jsonify({'status': 'error', 'message': str(e)}), 401
-    except Exception as e:
-        print(f"Refresh failed: {e}")
-        return jsonify({'status': 'error', 'message': 'Could not fetch emails from Gmail.'}), 502
+    connected = [a['provider'] for a in storage.list_mail_accounts()]
+    if not connected:
+        return jsonify({'status': 'error',
+                        'message': 'No mailbox connected - use "Connect Gmail" on the dashboard first.'}), 401
+    total, failed = 0, []
+    for provider in connected:
+        try:
+            total += fetch_emails_in_background(provider)
+        except Exception as e:
+            print(f"Refresh failed for {provider}: {e}")
+            failed.append(mail_providers.get(provider).LABEL)
+    if failed and total == 0:
+        return jsonify({'status': 'error', 'message': 'Could not fetch emails from ' + ', '.join(failed) + '.'}), 502
+    flagged = sum(1 for e in storage.list_emails() if e.get('is_phishing'))
+    message = f'Checked {total} emails: {flagged} flagged as suspicious.'
+    if failed:
+        message += ' (Could not reach: ' + ', '.join(failed) + ')'
+    return jsonify({'status': 'success', 'message': message}), 200
 
 
 # Models load once, when the app starts (works with "python app.py" and "flask run").

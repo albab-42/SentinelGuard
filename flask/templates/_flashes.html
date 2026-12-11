@@ -1,0 +1,10 @@
+{% with messages = get_flashed_messages(with_categories=true) %}
+{% if messages %}
+<div class="sg-flashes" style="margin: 10px 0; width: 100%;">
+  {% for category, message in messages %}
+  <div role="alert" style="padding: 8px 12px; margin-bottom: 6px; border-radius: 6px; font-size: 14px; color: #fff;
+       background: {{ '#3c9a5f' if category == 'success' else '#d9534f' }};">{{ message }}</div>
+  {% endfor %}
+</div>
+{% endif %}
+{% endwith %}

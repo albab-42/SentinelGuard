@@ -55,10 +55,12 @@ document.addEventListener("DOMContentLoaded", function () {
   
       try {
         // Same-origin request so the login session cookie is sent.
+        const csrf = document.querySelector('meta[name="csrf-token"]').content;
         const response = await fetch('/upload', {
           method: 'POST',
           body: formData,
           credentials: 'same-origin',
+          headers: { 'X-CSRFToken': csrf },
         });
 
         const data = await response.json();
@@ -75,6 +77,7 @@ document.addEventListener("DOMContentLoaded", function () {
           method: 'POST',
           headers: {
               'Content-Type': 'application/json',
+              'X-CSRFToken': csrf,
           },
           body: JSON.stringify(data),
       })
