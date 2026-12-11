@@ -1,6 +1,6 @@
 """Seed the local database with known spam/phishing email headers from spam_assassin.csv.
 
-Replaces the old MongoDB seeding script (flask/test.py). The records feed the header
+The records feed the header
 "metadata matching" used when an email is flagged. Run once from the flask/ folder:
 
     ..\\venv\\Scripts\\python.exe seed_metadata.py [path\\to\\spam_assassin.csv]   (default: backend\\dataset\\spam_assassin.csv)

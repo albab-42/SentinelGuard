@@ -41,7 +41,7 @@ Microsoft (to read your mailbox, read-only) and, optionally, VirusTotal (file, h
 | 🔗 **URL model** | A character n-gram model scores every link and every visited address, and catches look-alike domains (e.g. `northbridge-secure-verify.com`). |
 | 🦠 **Malware check** | File, hash and URL lookups on VirusTotal. Files are hashed first and processed in memory only. |
 | 🔒 **Private by design** | One local SQLite database, read-only mailbox access, CSRF protection, a hashed extension pairing token, bound to 127.0.0.1. |
-| 📊 **Honest evaluation** | Models were retrained and tested on data they never saw (grouped and time-based splits). See [Model results](#6-model-results). |
+| 📊 **Rigorous evaluation** | Models were retrained and tested on data they never saw (grouped and time-based splits). See [Model results](#6-model-results). |
 
 ---
 
@@ -289,8 +289,8 @@ pattern:
 | 5-fold grouped cross-validation | accuracy **0.929** | precision **0.924** | recall **0.916** | F1 **0.920** | false alarms **6.0 %** |
 |---|---|---|---|---|---|
 
-(Each distinct pattern counted once: accuracy 0.949, F1 0.946.) Phase 2 also fixed a feature-encoding inversion in
-the extension: real-world accuracy through the extension's own code went from **0.70 to the model's true level**.
+(Each distinct pattern counted once: accuracy 0.949, F1 0.946.) The extension's feature encoding is tested against
+the training encoding (`frontend/test.html`), so accuracy through the extension's own code matches the model's.
 
 ---
 

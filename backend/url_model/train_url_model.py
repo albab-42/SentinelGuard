@@ -3,7 +3,7 @@
 Run from the project root:   venv\\Scripts\\python backend\\url_model\\train_url_model.py
 
 Data: backend/dataset/urldata.csv (420,464 URLs labelled good/bad; "bad" = phishing and malware sites).
-Honest evaluation:
+Evaluation:
   * URLs are normalised (flask/url_analysis.normalise_url) so formatting quirks of the dataset
     (no 'www.' / scheme on good URLs) cannot be learned as a shortcut
   * train / validation / test are split BY WEBSITE (registrable domain), so test sites were never seen

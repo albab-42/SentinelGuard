@@ -102,7 +102,7 @@ def main():
         if best is None or np.mean(f1s) > best[1] + 0.002:   # prefer the smaller forest unless clearly better
             best = (leaf, float(np.mean(f1s)))
 
-    # Main honest estimate: 5-fold cross-validation over ALL rows, grouped by pattern.
+    # Main estimate: 5-fold cross-validation over ALL rows, grouped by pattern.
     oof_pred, oof_prob = np.empty_like(y), np.zeros(len(y))
     for a, b in GroupKFold(n_splits=5).split(X, y, patterns):
         m = make_forest(best[0]).fit(X[a], y[a])
@@ -115,7 +115,7 @@ def main():
     forest = make_forest(best[0]).fit(Xtr, ytr)
     phish_col = list(forest.classes_).index(-1)
     prob = forest.predict_proba(Xte)[:, phish_col]
-    honest = scores(yte, forest.predict(Xte), prob)
+    unseen = scores(yte, forest.predict(Xte), prob)
 
     # For comparison only: the original random row split (leaky - identical rows on both sides)
     from sklearn.model_selection import train_test_split
@@ -131,9 +131,9 @@ def main():
         "grouped_cv_f1_model_selection": round(best[1], 4),
         "MAIN_grouped_5fold_cv_all_rows": cv_rows,
         "grouped_5fold_cv_each_pattern_once": cv_patterns,
-        "single_test_split_unseen_patterns": honest,
+        "single_test_split_unseen_patterns": unseen,
         "for_comparison_old_random_split": leaky,
-        "note": "Test patterns never occur in training. The old random split reuses identical rows and is optimistic.",
+        "note": "Test patterns never occur in training. A random split would reuse identical rows and be optimistic.",
     }
     os.makedirs(OUT, exist_ok=True)
     with open(os.path.join(OUT, "classifier.json"), "w") as fh:
@@ -144,7 +144,7 @@ def main():
         json.dump(metrics, fh, indent=2)
     print(f"MAIN grouped 5-fold CV (rows):  {json.dumps({k: cv_rows[k] for k in ('accuracy', 'precision', 'recall', 'f1', 'false_positive_rate')})}")
     print(f"Grouped CV, each pattern once:  {json.dumps({k: cv_patterns[k] for k in ('accuracy', 'precision', 'recall', 'f1', 'false_positive_rate')})}")
-    print(f"Single test split (unseen): {json.dumps({k: honest[k] for k in ('accuracy', 'precision', 'recall', 'f1', 'false_positive_rate')})}")
+    print(f"Single test split (unseen): {json.dumps({k: unseen[k] for k in ('accuracy', 'precision', 'recall', 'f1', 'false_positive_rate')})}")
     print(f"Old random split (leaky):      {json.dumps({k: leaky[k] for k in ('accuracy', 'precision', 'recall', 'f1')})}")
     print(f"Saved in {time.time() - t0:.0f}s")
 

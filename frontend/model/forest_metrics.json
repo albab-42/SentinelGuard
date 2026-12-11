@@ -66,5 +66,5 @@
       "tp": 1382
     }
   },
-  "note": "Test patterns never occur in training. The old random split reuses identical rows and is optimistic."
+  "note": "Test patterns never occur in training. A random split would reuse identical rows and be optimistic."
 }

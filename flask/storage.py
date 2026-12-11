@@ -1,8 +1,7 @@
-"""Local SQLite storage for SentinelGuard (replaces the former MongoDB Atlas database).
+"""Local SQLite storage for SentinelGuard.
 
 Everything is kept in a single file on this machine (default: flask/instance/sentinelguard.sqlite3).
-Each "collection" from the old Mongo design is a table holding a JSON document plus a few
-indexed columns used for lookups and ordering. Only the Python standard library is used.
+Each table holds a JSON document plus a few indexed columns used for lookups and ordering. Only the Python standard library is used.
 """
 import datetime
 import json
@@ -25,19 +24,19 @@ CREATE TABLE IF NOT EXISTS users (
     password_hash TEXT NOT NULL,
     created_at    TEXT NOT NULL
 );
--- Gmail messages analysed by the email model (was Mongo 'email_logs')
+-- Gmail messages analysed by the email model
 CREATE TABLE IF NOT EXISTS email_logs (
     email_id   TEXT PRIMARY KEY,
     date       TEXT,
     data       TEXT NOT NULL
 );
--- Per-email header/metadata log shown on the "Deep Layer Analysis" page (was 'metadata')
+-- Per-email header/metadata log shown on the "Deep Layer Analysis" page
 CREATE TABLE IF NOT EXISTS metadata_logs (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
     timestamp  TEXT NOT NULL,
     data       TEXT NOT NULL
 );
--- Known-phishing header records used for metadata matching (was 'meta_collection')
+-- Known-phishing header records used for metadata matching
 CREATE TABLE IF NOT EXISTS phishing_metadata (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
     timestamp  TEXT NOT NULL,
@@ -48,7 +47,7 @@ CREATE TABLE IF NOT EXISTS alerts (
     timestamp  TEXT NOT NULL,
     data       TEXT NOT NULL
 );
--- Browsing traffic captured by the extension (was 'traffic_data')
+-- Browsing traffic captured by the extension
 CREATE TABLE IF NOT EXISTS traffic (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
     timestamp  TEXT NOT NULL,
@@ -77,7 +76,7 @@ CREATE TABLE IF NOT EXISTS page_verdicts (
     data       TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_page_verdicts_url ON page_verdicts(url);
--- VirusTotal file results cached by SHA-256 (was 'Results' + 'Details')
+-- VirusTotal file results cached by SHA-256
 CREATE TABLE IF NOT EXISTS file_scans (
     sha256      TEXT PRIMARY KEY,
     analysis_id TEXT,

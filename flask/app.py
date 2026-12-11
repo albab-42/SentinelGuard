@@ -112,8 +112,6 @@ _failed_logins = {}  # username -> (failure count, time of first failure)
 
 
 # Email/text model: TF-IDF + Logistic Regression, trained by backend/email_model/train_email_model.py.
-# (The old Keras LSTM text_model.h5 + tokenizer.pickle were a mismatched pair and are no longer used;
-#  url_detector.pkl contained only a vectorizer and was never used.)
 email_model = None
 url_model = None   # lexical URL model (backend/url_model/train_url_model.py)
 
@@ -342,7 +340,7 @@ def fetch_emails_in_background(provider='gmail'):
     return processed
 
 def analyze_email(email_data):
-    """Combine three independent signals (no fabricated values):
+    """Combine three independent signals:
     1. content model  - does the text read like spam/phishing?
     2. sender checks  - SPF/DKIM/DMARC, display-name spoofing, known-bad senders
     3. link checks    - URL model + trusted-site list on every link in the email
