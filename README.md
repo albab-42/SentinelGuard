@@ -1,17 +1,98 @@
+<div align="center">
+
+<img src="docs/logo.png" alt="SentinelGuard logo" width="150"/>
+
 # SentinelGuard
 
-SentinelGuard is a personal anti-phishing toolkit that runs **entirely on your own computer**. It has two parts:
+**A local-first anti-phishing toolkit: a browser extension plus a personal security dashboard for your inbox,
+your browsing and suspicious files.**
+
+![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)
+![Flask](https://img.shields.io/badge/Flask-3.1-000000?logo=flask&logoColor=white)
+![scikit-learn](https://img.shields.io/badge/scikit--learn-1.6-F7931E?logo=scikitlearn&logoColor=white)
+![Extension](https://img.shields.io/badge/Chrome%20%2F%20Edge-Manifest%20V3-4285F4?logo=googlechrome&logoColor=white)
+![Storage](https://img.shields.io/badge/storage-local%20SQLite-003B57?logo=sqlite&logoColor=white)
+![Platform](https://img.shields.io/badge/platform-Windows-0078D6?logo=windows&logoColor=white)
+
+Final Year Project S24-038-D · BS Cyber Security · FAST-NUCES (2024–25) · [Project report](docs/report/FYP1-FinalReport-S24-038-D-SentinelGuard.pdf)
+
+<img src="docs/screenshots/dashboard.jpg" alt="SentinelGuard dashboard" width="860"/>
+
+</div>
+
+---
+
+SentinelGuard runs **entirely on your own computer**. It has two parts:
 
 * **A browser extension (Chrome / Edge)** that checks every website you open with an on-device model, warns you on
   phishing-looking pages, and (once paired) logs your browsing to your own dashboard.
-* **A local dashboard (Flask)** that analyses your **Gmail** and **Outlook** inbox, checks links and files, and shows
-  alerts, logs and statistics.
+* **A local dashboard (Flask)** that analyses your **Gmail** and **Outlook** inbox, checks links, files and hashes,
+  and shows alerts, logs and statistics.
 
 Nothing is sent to a cloud service of ours. The only outside services are the ones you connect yourself: Google or
-Microsoft (to read your mailbox, read-only) and, optionally, VirusTotal (file and URL scans).
+Microsoft (to read your mailbox, read-only) and, optionally, VirusTotal (file, hash and URL lookups).
 
-> Final Year Project, BS Cyber Security, FAST-NUCES (2024–25). Phase 2 rework: security hardening, local storage,
-> retrained models with honest evaluation, Outlook support, working extension.
+### Highlights
+
+| | |
+|---|---|
+| 📧 **Email analysis** | Every email gets three independent checks: a content model, sender authentication (SPF / DKIM / DMARC, spoofing, known-bad senders) and link checks. The verdict comes with its reasons. |
+| 🌐 **Website protection** | The extension extracts 17 page features and classifies them with a Random Forest **inside the browser**. Phishing pages get a red warning bar. |
+| 🔗 **URL model** | A character n-gram model scores every link and every visited address, and catches look-alike domains (e.g. `northbridge-secure-verify.com`). |
+| 🦠 **Malware check** | File, hash and URL lookups on VirusTotal. Files are hashed first and processed in memory only. |
+| 🔒 **Private by design** | One local SQLite database, read-only mailbox access, CSRF protection, a hashed extension pairing token, bound to 127.0.0.1. |
+| 📊 **Honest evaluation** | Models were retrained and tested on data they never saw (grouped and time-based splits). See [Model results](#6-model-results). |
+
+---
+
+## Screenshots
+
+| Email analysis with reasons | Phishing warning in the browser |
+|---|---|
+| <img src="docs/screenshots/email-logs.jpg" alt="Email logs" width="420"/> | <img src="docs/screenshots/extension-warning.jpg" alt="Extension warning banner" width="420"/> |
+| **Browsing log with page and address checks** | **Alerts** |
+| <img src="docs/screenshots/url-logs.jpg" alt="URL logs" width="420"/> | <img src="docs/screenshots/alerts.jpg" alt="Alerts" width="420"/> |
+| **VirusTotal hash lookup (EICAR test file)** | **Manual check of a pasted message** |
+| <img src="docs/screenshots/scan-result.jpg" alt="Scan result" width="420"/> | <img src="docs/screenshots/manual-check.jpg" alt="Manual check" width="420"/> |
+
+<details>
+<summary>More screenshots: extension popup, pairing, header metadata, malware check, login</summary>
+
+| Extension popup | Pairing the extension |
+|---|---|
+| <img src="docs/screenshots/extension-popup.jpg" alt="Extension popup" width="260"/> | <img src="docs/screenshots/extension-options.jpg" alt="Extension options" width="420"/> |
+| **Email header metadata** | **Malware check** |
+| <img src="docs/screenshots/metadata-logs.jpg" alt="Metadata logs" width="420"/> | <img src="docs/screenshots/malware-check.jpg" alt="Malware check" width="420"/> |
+| **Login** | |
+| <img src="docs/screenshots/login.jpg" alt="Login" width="420"/> | |
+
+</details>
+
+<sub>Screenshots come from a real run with sample data: fictional senders and domains, and a local test page.</sub>
+
+---
+
+## Architecture
+
+```mermaid
+flowchart LR
+    subgraph Browser["Your browser"]
+        EXT["SentinelGuard extension<br/>page features + Random Forest"]
+    end
+    subgraph PC["Your computer (127.0.0.1)"]
+        APP["Flask dashboard"]
+        EM["Email content model"]
+        UM["URL model"]
+        DB[("SQLite<br/>local database")]
+        APP --- EM
+        APP --- UM
+        APP --- DB
+    end
+    GM["Gmail API"] -- "read-only OAuth" --> APP
+    OL["Microsoft Graph<br/>(Outlook)"] -- "read-only OAuth" --> APP
+    EXT -- "paired: browsing log,<br/>page verdicts" --> APP
+    APP -- "hashes, files, URLs<br/>(optional)" --> VT["VirusTotal"]
+```
 
 ---
 
@@ -268,7 +349,10 @@ SentinelGuard/
 │   ├── email_model/, url_model/, classifier/
 │   ├── dataset/                   emails.csv, urldata.csv, dataset.arff, spam_assassin.csv
 │   └── download_datasets.py
-└── artifacts/                     FYP report, poster, diagrams
+└── docs/
+    ├── report/                    SentinelGuard FYP report
+    ├── screenshots/               images used in this README
+    └── original-plugin/           report and diagrams of the original plugin (reference only)
 ```
 
 ---
@@ -291,7 +375,7 @@ SentinelGuard/
 
 * The browser-extension Random Forest approach and original plugin code come from
   [picopalette/phishing-detection-plugin](https://github.com/picopalette/phishing-detection-plugin) (MIT licence;
-  see `LICENSE`).
+  see `LICENSE`). That project's report and diagrams are kept in `docs/original-plugin/` for reference.
 * **Nazario phishing corpus**, Jose Nazario, [monkey.org/~jose/phishing](https://monkey.org/~jose/phishing/),
   licensed **CC BY 4.0**.
 * SpamAssassin public corpus, [spamassassin.apache.org/old/publiccorpus](https://spamassassin.apache.org/old/publiccorpus/).

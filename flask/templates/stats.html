@@ -5,68 +5,31 @@
     <meta charset="utf-8" />
     <meta content="width=device-width, initial-scale=1.0" name="viewport" />
     <title>Sentinel Guard - Analysis Results</title>
-    <style>
-        body {
-            font-family: Arial, sans-serif;
-            background-color: #1a1a1a;
-            color: white;
-            display: flex;
-            flex-direction: column;
-            align-items: center;
-            margin: 0;
-            padding: 0;
-        }
-
-        h1, h2 {
-            text-align: center;
-        }
-
-        .container {
-            margin: 20px;
-            padding: 20px;
-            border-radius: 10px;
-            background-color: rgba(255, 255, 255, 0.1);
-            width: 90%;
-        }
-
-        .stats-grid {
-            display: grid;
-            grid-template-columns: repeat(3, 1fr);
-            gap: 20px;
-            margin-top: 20px;
-        }
-
-        .stat-box {
-            border: 1px solid #ccc;
-            padding: 10px;
-            text-align: center;
-            border-radius: 5px;
-            background-color: rgba(255, 255, 255, 0.1);
-            box-shadow: 0px 4px 6px rgba(0, 0, 0, 0.1);
-        }
-
-        hr {
-            border: 1px solid white;
-            width: 95%;
-            margin: 20px 0;
-        }
-
-        .status {
-            font-size: 20px;
-            font-weight: bold;
-        }
-
-            .status.malicious {
-                color: red;
-                text-decoration: underline;
-            }
-
-            .status.benign {
-                color: green;
-                text-decoration: underline;
-            }
-    </style>
     <link href="{{ url_for('static', filename='vendor/bootstrap/css/bootstrap.min.css') }}" rel="stylesheet"/>
+    <style>
+        /* Loaded after Bootstrap so the SentinelGuard theme wins. */
+        body { font-family: Arial, sans-serif; margin: 0; min-height: 100vh; color: #fff; padding: 40px 16px;
+               background: linear-gradient(-135deg, #7d95e6, #0c1858); background-attachment: fixed; }
+        .container { max-width: 980px; margin: 0 auto; padding: 30px 36px; border-radius: 14px;
+                     background: rgba(12, 24, 88, 0.55); box-shadow: 0 10px 30px rgba(0,0,0,.35); }
+        h1, h2 { text-align: center; font-weight: bold; }
+        h1 { margin-bottom: 18px; } h2 { font-size: 1.4rem; margin-top: 22px; }
+        p { margin-bottom: 8px; word-break: break-all; } p i { color: #dfe6ff; }
+        hr { border-color: rgba(255,255,255,.25); margin: 22px 0; }
+        .status { font-size: 22px; font-weight: bold; font-style: normal !important; }
+        .status.malicious { color: #ff6b6b !important; } .status.benign { color: #7ee081 !important; }
+        .stats-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 14px; margin-top: 16px; }
+        .stat-box { padding: 12px; text-align: center; border-radius: 8px; background: rgba(255,255,255,.1);
+                    border: 1px solid rgba(255,255,255,.2); }
+        .stat-box strong { display: block; text-transform: capitalize; font-size: 14px; color: #c9d4ff; }
+        .stat-box div { font-size: 26px; font-weight: bold; }
+        .stat-box.bad { border-color: #ff6b6b; background: rgba(255,107,107,.18); }
+        .actions { text-align: center; margin-top: 26px; }
+        .actions a { display: inline-block; margin: 0 6px; padding: 8px 18px; border-radius: 6px; background: #fff;
+                     color: #0c1858; font-weight: bold; text-decoration: none; }
+        .actions a.secondary { background: transparent; color: #fff; border: 1px solid #fff; }
+        a { color: #fff; text-decoration: underline; }
+    </style>
 </head>
 <body>
     <div class="container">
@@ -78,11 +41,15 @@
         <p><strong>SHA256 - </strong><i id="sha256"></i></p>
         <p><strong>URL - </strong><i id="url"></i></p>
         <hr />
-        <h1>Stats</h1>
+        <h2>Vendor results</h2>
         <p><strong>Source - </strong><i id="analysisId"></i></p>
         <p><strong>Total Vendors - </strong><i id="totalVendors"></i></p>
         <div class="stats-grid" id="statsGrid">
             <!-- Stats will be dynamically added here -->
+        </div>
+        <div class="actions">
+            <a href="/malware_check">Check something else</a>
+            <a class="secondary" href="/index">Dashboard</a>
         </div>
     </div>
     <script>
@@ -94,7 +61,7 @@
         if (!data || !data.details || !data.data) {
             document.querySelector(".container").innerHTML =
                 "<h1>No analysis to show</h1><p>Scan a file, hash or URL on the Malware Check page first.</p>" +
-                "<p><a href='/malware_check'>Go to Malware Check</a></p>";
+                "<div class='actions'><a href='/malware_check'>Go to Malware Check</a></div>";
         } else {
             const meta = data.details.meta || {};
             const stats = data.details.stats || {};
@@ -131,6 +98,7 @@
             for (const [key, value] of Object.entries(stats)) {
                 const statBox = document.createElement("div");
                 statBox.classList.add("stat-box");
+                if ((key === "malicious" || key === "suspicious") && Number(value) > 0) statBox.classList.add("bad");
                 const label = document.createElement("strong");
                 label.textContent = key;
                 const val = document.createElement("div");

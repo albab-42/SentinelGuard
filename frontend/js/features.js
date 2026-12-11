@@ -115,13 +115,16 @@
     var bar = document.createElement('div');
     bar.id = 'sentinelguard-warning';
     bar.setAttribute('role', 'alert');
-    bar.style.cssText = 'position:fixed;top:0;left:0;right:0;z-index:2147483647;background:#c0392b;color:#fff;' +
-      'font:15px/1.4 Arial,sans-serif;padding:10px 44px 10px 16px;box-shadow:0 2px 6px rgba(0,0,0,.4);';
+    // 'all:initial' first: the page's own CSS (e.g. button{width:100%}) must not reshape the warning.
+    bar.style.cssText = 'all:initial;display:block;position:fixed;top:0;left:0;right:0;z-index:2147483647;' +
+      'background:#c0392b;color:#fff;font:15px/1.4 Arial,sans-serif;padding:10px 48px 10px 16px;' +
+      'box-shadow:0 2px 6px rgba(0,0,0,.4);text-align:left;';
     bar.textContent = message;
     var close = document.createElement('button');
     close.textContent = '×';
     close.setAttribute('aria-label', 'Dismiss warning');
-    close.style.cssText = 'position:absolute;right:10px;top:4px;background:none;border:0;color:#fff;font-size:24px;cursor:pointer;';
+    close.style.cssText = 'all:initial;position:absolute;right:12px;top:50%;transform:translateY(-50%);width:auto;' +
+      'color:#fff;font:24px/1 Arial,sans-serif;cursor:pointer;padding:4px;';
     close.addEventListener('click', function () { bar.remove(); });
     bar.appendChild(close);
     (document.body || document.documentElement).appendChild(bar);

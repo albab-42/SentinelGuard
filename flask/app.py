@@ -244,7 +244,10 @@ def favicon():
 @login_required
 def index():
     accounts = {a['provider']: a for a in storage.list_mail_accounts()}
-    return render_template('index.html', accounts=accounts, providers=mail_providers.PROVIDERS)
+    last = storage.list_traffic(1)
+    extension = {'paired': storage.get_setting(EXTENSION_TOKEN_SETTING) is not None,
+                 'last_seen': last[0].get('timestamp') if last else None}
+    return render_template('index.html', accounts=accounts, providers=mail_providers.PROVIDERS, extension=extension)
 
 #---------------------------------------------------------------------------------------------------MAIL ACCOUNTS--------------------------------------------------------------------------------------------------------------------------------
 # OAuth tokens are stored in the local database (storage.mail_accounts), never in the browser cookie.

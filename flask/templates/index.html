@@ -257,8 +257,15 @@
                 {% endfor %}
                 <div style="background:rgba(255,255,255,0.12); color:#fff; padding:10px 16px; border-radius:8px; min-width:260px;">
                     <strong>Browser extension</strong>:
-                    <a href="{{ url_for('extension_pairing') }}"
-                       style="margin-left:8px; background:#fff; color:#0c1858; border-radius:4px; padding:3px 10px; text-decoration:none;">Pair browser extension</a>
+                    {% if extension and extension.paired %}
+                        paired{% if extension.last_seen %} (last activity {{ extension.last_seen | localtime }}){% endif %}
+                        <a href="{{ url_for('extension_pairing') }}"
+                           style="margin-left:8px; border:1px solid #fff; color:#fff; border-radius:4px; padding:2px 8px; text-decoration:none;">Manage</a>
+                    {% else %}
+                        not paired
+                        <a href="{{ url_for('extension_pairing') }}"
+                           style="margin-left:8px; background:#fff; color:#0c1858; border-radius:4px; padding:3px 10px; text-decoration:none;">Pair browser extension</a>
+                    {% endif %}
                 </div>
             </div>
 
@@ -328,22 +335,24 @@
                 <div id="live-traffic">
                     <table>
                         <colgroup>
-                            <col style="width: 60%;">
-                            <col style="width: 20%;">
-                            <col style="width: 10%;">
-                            <col style="width: 10%;">
+                            <col style="width: 52%;">
+                            <col style="width: 14%;">
+                            <col style="width: 9%;">
+                            <col style="width: 9%;">
+                            <col style="width: 16%;">
                         </colgroup>
                         <thead>
                             <tr>
                                 <th>URL</th>
                                 <th>Time Stamp</th>
-                                <th>Status Code</th>
+                                <th>Status</th>
                                 <th>Type</th>
+                                <th>Check</th>
                             </tr>
                         </thead>
                         <tbody id="live-traffic-body">
                             <tr>
-                                <td colspan="4">Loading live traffic...</td>
+                                <td colspan="5">Loading live traffic...</td>
                             </tr>
                         </tbody>
                     </table>
@@ -374,7 +383,7 @@
                     if (data.live_traffic_data.length === 0) {
                         const emptyRow = document.createElement('tr');
                         const emptyCell = document.createElement('td');
-                        emptyCell.colSpan = 4;
+                        emptyCell.colSpan = 5;
                         emptyCell.textContent = 'No live traffic data available.';
                         emptyRow.appendChild(emptyCell);
                         liveTrafficBody.appendChild(emptyRow);
@@ -384,20 +393,37 @@
                             const urlCell = document.createElement('td');
                             urlCell.textContent = site.url || 'N/A';
 
+                            urlCell.style.wordBreak = 'break-all';
                             const timestampCell = document.createElement('td');
                             const date = new Date(site.timestamp);
-                            timestampCell.textContent = isNaN(date.getTime()) ? 'N/A' : date.toLocaleString();
+                            const today = !isNaN(date.getTime()) && date.toDateString() === new Date().toDateString();
+                            timestampCell.textContent = isNaN(date.getTime()) ? 'N/A' : (today ? date.toLocaleTimeString() : date.toLocaleString());
 
                             const statusCell = document.createElement('td');
                             statusCell.textContent = site.status_code || 'N/A';
 
+                            const typeNames = { main_frame: 'page', sub_frame: 'frame', xmlhttprequest: 'request', stylesheet: 'style' };
                             const responseTimeCell = document.createElement('td');
-                            responseTimeCell.textContent = (site.type || 'N/A') + (site.is_phishing ? ' - PHISHING' : '');
+                            responseTimeCell.textContent = typeNames[site.type] || site.type || 'N/A';
+
+                            // Check: extension page verdict and/or URL-model verdict for the address
+                            const checkCell = document.createElement('td');
+                            let label = '', color = '';
+                            if (site.is_phishing === true) { label = 'Phishing page'; color = '#ff6b6b'; }
+                            else if (site.url_verdict === 'malicious') { label = 'Malicious address'; color = '#ff6b6b'; }
+                            else if (site.is_phishing === false || site.url_verdict === 'trusted' || site.url_verdict === 'ok') { label = 'Safe'; color = '#7ee081'; }
+                            if (label) {
+                                const badge = document.createElement('span');
+                                badge.textContent = label;
+                                badge.style.cssText = 'font-weight:bold;color:' + color + ';';
+                                checkCell.appendChild(badge);
+                            } else { checkCell.textContent = '-'; }
 
                             row.appendChild(urlCell);
                             row.appendChild(timestampCell);
                             row.appendChild(statusCell);
                             row.appendChild(responseTimeCell);
+                            row.appendChild(checkCell);
                             liveTrafficBody.appendChild(row);
                         });
                     }
