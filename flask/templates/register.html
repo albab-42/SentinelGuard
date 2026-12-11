@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <title>Register V1</title>
+    <meta charset="utf-8" />
+    <meta content="width=device-width, initial-scale=1" name="viewport" />
+    <link href="{{ url_for('static', filename='images/icons/favicon.ico') }}" rel="icon" type="image/png" />
+    <link href="{{ url_for('static', filename='vendor/bootstrap/css/bootstrap.min.css') }}" rel="stylesheet" type="text/css" />
+    <link href="{{ url_for('static', filename='fonts/font-awesome-4.7.0/css/font-awesome.min.css') }}" rel="stylesheet" type="text/css" />
+    <link href="{{ url_for('static', filename='vendor/animate/animate.css') }}" rel="stylesheet" type="text/css" />
+    <link href="{{ url_for('static', filename='vendor/css-hamburgers/hamburgers.min.css') }}" rel="stylesheet" type="text/css" />
+    <link href="{{ url_for('static', filename='vendor/select2/select2.min.css') }}" rel="stylesheet" type="text/css" />
+    <link href="{{ url_for('static', filename='css/util.css') }}" rel="stylesheet" type="text/css" />
+    <link href="{{ url_for('static', filename='css/main.css') }}" rel="stylesheet" type="text/css" />
+    <style>
+        body {
+            font-size: calc(1em + 4px);
+            background: linear-gradient(to right, #6a11cb, #2575fc);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            height: 100vh;
+            margin: 0;
+        }
+
+        .container {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            width: 80%;
+            max-width: 1200px;
+            height: 100%;
+        }
+
+        .logo-container {
+            flex: 1;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+            .logo-container img {
+                max-width: 300px;
+                height: auto;
+                object-fit: contain;
+            }
+
+        .form-container {
+            flex: 1;
+            background: white;
+            border-radius: 10px;
+            padding: 40px;
+            box-shadow: 0px 4px 10px rgba(0, 0, 0, 0.2);
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+        }
+
+        .login100-form-title {
+            font-size: 24px;
+            font-weight: bold;
+            color: #333;
+            margin-bottom: 20px;
+            text-align: center;
+        }
+
+        .wrap-input100 {
+            position: relative;
+            width: 100%;
+            margin-bottom: 15px;
+        }
+
+        .input100 {
+            width: 100%;
+            padding: 15px;
+            border: 1px solid #ccc;
+            border-radius: 5px;
+            font-size: 14px;
+        }
+
+            .input100:focus {
+                outline: none;
+                border-color: #6a11cb;
+                box-shadow: 0px 0px 5px rgba(106, 17, 203, 0.5);
+            }
+
+        .symbol-input100 {
+            position: absolute;
+            top: 50%;
+            left: 10px;
+            transform: translateY(-50%);
+            color: #999;
+        }
+
+        .login100-form-btn {
+            width: 100%;
+            padding: 15px;
+            background: #6a11cb;
+            color: white;
+            font-size: 16px;
+            font-weight: bold;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            transition: background 0.3s ease;
+        }
+
+            .login100-form-btn:hover {
+                background: #2575fc;
+            }
+
+        .text-center {
+            margin-top: 20px;
+            font-size: 14px;
+        }
+
+            .text-center a {
+                color: #6a11cb;
+                text-decoration: none;
+            }
+
+                .text-center a:hover {
+                    text-decoration: underline;
+                }
+
+        @media screen and (max-width: 768px) {
+            .container {
+                flex-direction: column;
+            }
+
+            .logo-container {
+                margin-bottom: 20px;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <!-- Logo Section -->
+        <div class="logo-container">
+            <img src="{{ url_for('static', filename='images/img-01.png') }}" alt="SentinelGuard Logo">
+        </div>
+
+        <!-- Form Section -->
+        <div class="form-container">
+            <form action="/register" class="login100-form validate-form" method="POST" onsubmit="return validateForm()">
+                <span class="login100-form-title">
+                    Create Account
+                </span>
+                <div class="wrap-input100 validate-input" data-validate="Valid email is required: ex@abc.xyz">
+                    <input class="input100" name="email" placeholder="Email" type="email" required />
+                    <span class="focus-input100"></span>
+                    <span class="symbol-input100">
+                        <i aria-hidden="true" class="fa fa-envelope"></i>
+                    </span>
+                </div>
+                <div class="wrap-input100 validate-input" data-validate="Username is required">
+                    <input class="input100" name="username" placeholder="Username" type="text" required />
+                    <span class="focus-input100"></span>
+                    <span class="symbol-input100">
+                        <i aria-hidden="true" class="fa fa-user"></i>
+                    </span>
+                </div>
+                <div class="wrap-input100 validate-input" data-validate="Password is required">
+                    <input class="input100" name="password" placeholder="Password" type="password" required />
+                    <span class="focus-input100"></span>
+                    <span class="symbol-input100">
+                        <i aria-hidden="true" class="fa fa-lock"></i>
+                    </span>
+                </div>
+                <div class="wrap-input100 validate-input" data-validate="Confirm Password is required">
+                    <input class="input100" name="confirm_password" placeholder="Confirm Password" type="password" required />
+                    <span class="focus-input100"></span>
+                    <span class="symbol-input100">
+                        <i aria-hidden="true" class="fa fa-lock"></i>
+                    </span>
+                </div>
+                <div class="container-login100-form-btn">
+                    <button class="login100-form-btn" type="submit">
+                        Register
+                    </button>
+                </div>
+                <div class="text-center p-t-12">
+                    <span class="txt1">Already have an account?</span>
+                    <a class="txt2" href="/login">Login</a>
+                </div>
+            </form>
+        </div>
+    </div>
+    <script src="{{ url_for('static', filename='vendor/jquery/jquery-3.2.1.min.js') }}"></script>
+    <script src="{{ url_for('static', filename='vendor/bootstrap/js/popper.js') }}"></script>
+    <script src="{{ url_for('static', filename='vendor/bootstrap/js/bootstrap.min.js') }}"></script>
+    <script>
+        function validateForm() {
+            const password = document.querySelector('input[name="password"]').value;
+            const confirmPassword = document.querySelector('input[name="confirm_password"]').value;
+            if (password !== confirmPassword) {
+                alert("Passwords do not match.");
+                return false;
+            }
+            return true;
+        }
+    </script>
+</body>
+</html>

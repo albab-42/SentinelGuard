@@ -1,5 +1,32 @@
+# --- upstream ---
 **/*.npy
 **/.ipynb_checkpoints
 **/__pycache__/
 **/*.pem
 **/*.crx
+
+# --- secrets: never commit ---
+.env
+**/.env
+**/client_secret*.json
+**/*.sqlite3
+**/*.db
+
+# --- local environments / IDE ---
+venv/
+env/
+.venv/
+.vs/
+.vscode/
+*.pyc
+
+# --- runtime data ---
+upload/
+**/upload/
+flask/instance/
+
+# --- large binaries & datasets (distributed separately / regenerated) ---
+**/*.pkl
+**/*.pickle
+**/*.h5
+**/*.csv

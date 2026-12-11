@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta content="width=device-width, initial-scale=1.0" name="viewport" />
+    <title>Email Logs</title>
+    <link href="{{ url_for('static', filename='styles.css') }}" rel="stylesheet" />
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            font-family: Arial, sans-serif;
+        }
+
+        body {
+            font-family: Arial, sans-serif;
+            background: linear-gradient(-135deg, #7d95e6, #0c1858);
+            color: #000000;
+            margin: 0;
+            padding: 0;
+            font-size: calc(1em + 4px);
+            display: flex;
+        }
+
+        .container-login100 {
+            justify-content: center;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            width: 100%;
+            min-height: 100vh;
+            padding: 15px;
+            background: linear-gradient(to left, #7d95e6, #0c1858);
+        }
+
+        .custom-container {
+            background-color: rgba(255, 255, 255, 0.8);
+            padding: 50px;
+            border-radius: 10px;
+            box-shadow: 0px 0px 10px rgba(0, 0, 0, 0.1);
+            max-width: 1200px;
+            width: 100%;
+            margin: auto;
+        }
+
+        .custom-title {
+            text-align: center;
+            margin-bottom: 30px;
+            font-size: 36px;
+            font-weight: bold;
+            color: #0c1858;
+            padding: 10px;
+            background-color: rgba(255, 255, 255, 0.9);
+            border-radius: 8px;
+            box-shadow: 0px 2px 5px rgba(0, 0, 0, 0.1);
+            display: inline-block;
+        }
+
+        .table-container {
+            width: 100%;
+            color: #000000;
+            margin-top: 30px;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            table-layout: fixed;
+        }
+
+        th, td {
+            padding: 10px;
+            border-bottom: 1px solid #ddd;
+            text-align: left;
+            word-wrap: break-word;
+            white-space: normal;
+        }
+
+        th {
+            background-color: #f2f2f2;
+        }
+
+        tr:nth-child(even) {
+            background-color: #f9f9f9;
+        }
+
+        .sidebar {
+            width: 375px;
+            background: linear-gradient(to left, #7d95e6, #0c1858);
+            color: white;
+            padding: 20px;
+            height: 100vh;
+        }
+
+            .sidebar ul {
+                list-style-type: none;
+            }
+
+                .sidebar ul li {
+                    margin-bottom: 20px;
+                }
+
+                    .sidebar ul li a {
+                        text-decoration: none;
+                        color: white;
+                        font-size: 18px;
+                        display: block;
+                        padding: 10px;
+                        background-color: #2d3137;
+                        border-radius: 5px;
+                        text-align: center;
+                    }
+
+                        .sidebar ul li a.active {
+                            background-color: #3ca3e6;
+                        }
+
+        .btn {
+            display: block;
+            width: 100%;
+            padding: 10px;
+            background-color: #007BFF;
+            color: #FFFFFF;
+            text-align: center;
+            text-decoration: none;
+            border: none;
+            border-radius: 5px;
+            font-size: 20px;
+            margin-top: 20px;
+            transition: background-color 0.3s ease;
+        }
+
+            .btn:hover {
+                background-color: #0056b3;
+            }
+
+        .refresh-btn {
+            background-color: #28a745; /* Green background for refresh button */
+        }
+
+            .refresh-btn:hover {
+                background-color: #218838; /* Darker green on hover */
+            }
+
+        .logo {
+            display: block;
+            margin: 0 auto 20px;
+            max-width: 200px;
+        }
+    </style>
+    <link href="https://maxcdn.bootstrapcdn.com/bootstrap/4.5.2/css/bootstrap.min.css" rel="stylesheet" />
+</head>
+<body>
+    <!-- Sidebar -->
+    <div class="sidebar">
+        <img alt="SentinelGuard Logo" class="logo" src="{{ url_for('static', filename='sentinelguard_logo.png') }}" />
+        <ul>
+            <li><a class="active" href="#">Dashboard</a></li>
+            <li><a href="{{ url_for('index') }}">Main Menu</a></li>
+        </ul>
+    </div>
+    <div class="container-login100">
+        <div class="image-container">
+            <a class="btn refresh-btn" href="#" onclick="refreshEmails()">Refresh Emails</a>
+            <div class="custom-container">
+                <h1 class="custom-title">Email Logs</h1>
+                <div class="table-container">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>From</th>
+                                <th>Subject</th>
+                                <th>Date</th>
+                                <th>Snippet</th>
+                                <th>Phishing Result</th>
+                            </tr>
+                        </thead>
+                        <tbody id="log-results">
+                            {% if emails %}
+                            {% for email in emails %}
+                            <tr>
+                                <td>{{ email.from }}</td>
+                                <td>{{ email.subject }}</td>
+                                <td>{{ email.date }}</td>
+                                <td>{{ email.snippet }}</td>
+                                <td>{{ 'Safe' if not email.is_phishing else 'Unsafe' }}</td>
+                            </tr>
+                            {% endfor %}
+                            {% else %}
+                            <tr>
+                                <td colspan="5" style="text-align: center;">No emails captured yet.</td>
+                            </tr>
+                            {% endif %}
+                        </tbody>
+                    </table>
+                </div>
+                <a class="btn" href="/index">Back to Home</a>
+            </div>
+        </div>
+    </div>
+    <script src="https://ajax.googleapis.com/ajax/libs/jquery/3.5.1/jquery.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/popper.js/1.16.0/umd/popper.min.js"></script>
+    <script src="https://maxcdn.bootstrapcdn.com/bootstrap/4.5.2/js/bootstrap.min.js"></script>
+</body>
+</html>
+
+<script>
+    function refreshEmails() {
+        fetch('/refresh_emails', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+            }
+        })
+            .then(response => response.json())
+            .then(data => {
+                if (data.status === 'success') {
+                    alert(data.message);
+                    fetchEmailsFromDatabase(); // Fetch the latest emails and update the table
+                } else {
+                    alert('Error refreshing emails: ' + data.message);
+                }
+            })
+            .catch(error => {
+                console.error('Error refreshing emails:', error);
+            });
+    }
+
+    function fetchEmailsFromDatabase() {
+        fetch('/get_emails')  // A new route to fetch emails directly from the database
+            .then(response => response.json())
+            .then(data => {
+                const tableBody = document.getElementById('log-results');
+                tableBody.innerHTML = ''; // Clear the table
+
+                if (data.emails && data.emails.length > 0) {
+                    data.emails.forEach(email => {
+                        const row = `
+                            <tr>
+                                <td>${email.from}</td>
+                                <td>${email.subject}</td>
+                                <td>${email.date}</td>
+                                <td>${email.snippet}</td>
+                                <td>${email.is_phishing ? 'Unsafe' : 'Safe'}</td>
+                            </tr>`;
+                        tableBody.innerHTML += row;
+                    });
+                } else {
+                    tableBody.innerHTML = '<tr><td colspan="5" style="text-align: center;">No emails captured yet.</td></tr>';
+                }
+            })
+            .catch(error => {
+                console.error('Error fetching emails from database:', error);
+            });
+    }
+</script>

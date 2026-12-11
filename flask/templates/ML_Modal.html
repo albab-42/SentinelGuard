@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>ML Model Training and Prediction</title>
+<link href="{{ url_for('static', filename='ML.css') }}" rel="stylesheet" type="text/css"/>
+<link href="https://maxcdn.bootstrapcdn.com/bootstrap/4.5.2/css/bootstrap.min.css" rel="stylesheet"/></head>
+<body>
+<div class="container">
+<h1>ML Model Training and Prediction</h1>
+<button class="button" id="train-button">Start Training</button>
+<div class="progress" id="progress"></div>
+<div class="data" id="data"></div>
+<h2>Prediction</h2>
+<form id="prediction-form">
+<div class="input-group">
+<label for="feature1">Feature 1</label>
+<input id="feature1" name="feature1" required="" type="number"/>
+</div>
+<div class="input-group">
+<label for="feature2">Feature 2</label>
+<input id="feature2" name="feature2" required="" type="number"/>
+</div>
+<div class="input-group">
+<label for="feature3">Feature 3</label>
+<input id="feature3" name="feature3" required="" type="number"/>
+</div>
+<div class="input-group">
+<label for="feature4">Feature 4</label>
+<input id="feature4" name="feature4" required="" type="number"/>
+</div>
+<button class="button" type="submit">Predict</button>
+</form>
+<div class="result" id="result"></div>
+</div>
+<script src="https://cdn.socket.io/4.0.0/socket.io.min.js"></script>
+<script src="{{ url_for('static', filename='js/ML.js') }}"></script>
+<script src="https://ajax.googleapis.com/ajax/libs/jquery/3.5.1/jquery.min.js"></script><script src="https://cdnjs.cloudflare.com/ajax/libs/popper.js/1.16.0/umd/popper.min.js"></script><script src="https://maxcdn.bootstrapcdn.com/bootstrap/4.5.2/js/bootstrap.min.js"></script></body>
+</html>

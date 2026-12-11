@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta content="width=device-width, initial-scale=1.0" name="viewport" />
+    <title>Sentinel Guard - Analysis Results</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            background-color: #1a1a1a;
+            color: white;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            margin: 0;
+            padding: 0;
+        }
+
+        h1, h2 {
+            text-align: center;
+        }
+
+        .container {
+            margin: 20px;
+            padding: 20px;
+            border-radius: 10px;
+            background-color: rgba(255, 255, 255, 0.1);
+            width: 90%;
+        }
+
+        .stats-grid {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 20px;
+            margin-top: 20px;
+        }
+
+        .stat-box {
+            border: 1px solid #ccc;
+            padding: 10px;
+            text-align: center;
+            border-radius: 5px;
+            background-color: rgba(255, 255, 255, 0.1);
+            box-shadow: 0px 4px 6px rgba(0, 0, 0, 0.1);
+        }
+
+        hr {
+            border: 1px solid white;
+            width: 95%;
+            margin: 20px 0;
+        }
+
+        .status {
+            font-size: 20px;
+            font-weight: bold;
+        }
+
+            .status.malicious {
+                color: red;
+                text-decoration: underline;
+            }
+
+            .status.benign {
+                color: green;
+                text-decoration: underline;
+            }
+    </style>
+    <link href="https://maxcdn.bootstrapcdn.com/bootstrap/4.5.2/css/bootstrap.min.css" rel="stylesheet" />
+</head>
+<body>
+    <div class="container">
+        <h1>Analysis Results</h1>
+        <p><strong>Status - </strong><i id="status"></i></p>
+        <h2>Details</h2>
+        <p><strong>MD5 - </strong><i id="md5"></i></p>
+        <p><strong>SHA1 - </strong><i id="sha1"></i></p>
+        <p><strong>SHA256 - </strong><i id="sha256"></i></p>
+        <p><strong>URL - </strong><i id="url"></i></p>
+        <hr />
+        <h1>Stats</h1>
+        <p><strong>Analysis Id - </strong><i id="analysisId"></i></p>
+        <p><strong>Total Vendors - </strong><i id="totalVendors"></i></p>
+        <div class="stats-grid" id="statsGrid">
+            <!-- Stats will be dynamically added here -->
+        </div>
+    </div>
+    <script>
+        // Retrieve the data from localStorage
+        const data = JSON.parse(localStorage.getItem("analysisData"));
+
+        if (!data || (!data.details && !data.data)) {
+            document.body.innerHTML = "<h1>Error: No data found</h1>";
+        } else {
+            let meta = {};
+            let stats = {};
+            let analysis_id = "Unknown";
+
+            if (data.details) {
+                // Case for data from MongoDB (file upload)
+                meta = data.details.meta || {};
+                stats = data.details.stats || {};
+                analysis_id = data.data.analysis_id || "Unknown";
+            } else if (data.data.attributes) {
+                // Case for hash analysis or URL analysis from VirusTotal
+                const attributes = data.data.attributes;
+                meta = {
+                    md5: attributes.md5 || "N/A",
+                    sha1: attributes.sha1 || "N/A",
+                    sha256: attributes.sha256 || "N/A",
+                };
+                stats = attributes.last_analysis_stats || {};
+                analysis_id = data.data.id || "Unknown";
+            } else if (data.data.links && data.data.id) {
+                // Special case for URL analysis if only analysis ID is returned
+                analysis_id = data.data.id;
+            }
+
+            // Update the HTML elements
+            document.getElementById("md5").innerText = meta.md5 || "N/A";
+            document.getElementById("sha1").innerText = meta.sha1 || "N/A";
+            document.getElementById("sha256").innerText = meta.sha256 || "N/A";
+
+            document.getElementById("analysisId").innerText = analysis_id;
+            document.getElementById("totalVendors").innerText =
+                (stats.undetected || 0) + (stats.malicious || 0) + (stats.harmless || 0) || "N/A";
+
+            // Set the status
+            const statusElement = document.getElementById("status");
+            const maliciousCount = stats.malicious || 0;
+            const statusText = maliciousCount > 0 ? "Malicious" : "Benign";
+            statusElement.innerText = statusText;
+            statusElement.classList.add(maliciousCount > 0 ? "malicious" : "benign");
+
+            // Display stats in the grid
+            const statsGrid = document.getElementById("statsGrid");
+            statsGrid.innerHTML = ""; // Clear any existing stats
+            for (const [key, value] of Object.entries(stats)) {
+                const statBox = document.createElement("div");
+                statBox.classList.add("stat-box");
+                statBox.innerHTML = `<strong>${key}</strong><div>${value}</div>`;
+                statsGrid.appendChild(statBox);
+            }
+        }
+    </script>
+
+    <script src="https://ajax.googleapis.com/ajax/libs/jquery/3.5.1/jquery.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/popper.js/1.16.0/umd/popper.min.js"></script>
+    <script src="https://maxcdn.bootstrapcdn.com/bootstrap/4.5.2/js/bootstrap.min.js"></script>
+</body>
+</html>

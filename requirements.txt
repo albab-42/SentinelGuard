@@ -1,0 +1,16 @@
+#pip install -r requirements.txt
+
+Flask
+flask-login
+werkzeug
+requests
+flask-cors
+pandas
+email
+imaplib
+re
+tensorflow
+pickle-mixin
+threading
+time
+nltk
