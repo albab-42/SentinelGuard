@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>Pair browser extension</title>
+<style>
+    body { font-family: Arial, sans-serif; margin: 0; padding: 30px 10px; min-height: 100vh; box-sizing: border-box;
+           display: flex; flex-direction: column; align-items: center; color: #333;
+           background: linear-gradient(-135deg, #7d95e6, #0c1858); }
+    h1 { color: #fff; text-align: center; }
+    .card { background: #fff; padding: 20px 24px; border-radius: 8px; box-shadow: 0 0 10px rgba(0,0,0,.1); max-width: 620px; width: 100%; }
+    .card h2 { color: #242379; font-size: 1.2rem; margin-top: 0; }
+    ol li { margin-bottom: 6px; }
+    code, .token { font-family: Consolas, monospace; background: #f1f3f9; padding: 2px 6px; border-radius: 4px; }
+    .token { display: block; padding: 10px; margin: 8px 0; word-break: break-all; font-size: 15px; border: 1px dashed #828fe9; }
+    button { background-color: #828fe9; color: #fff; border: none; padding: 9px 18px; font-size: 1rem; border-radius: 4px; cursor: pointer; }
+    button.secondary { background: none; color: #c0392b; border: 1px solid #c0392b; }
+    .status { font-weight: bold; }
+    .ok { color: #2e7d32; } .off { color: #c0392b; }
+    a.back { color: #fff; margin-top: 18px; }
+</style>
+</head>
+<body>
+<h1>Pair browser extension</h1>
+<div class="card">
+    {% include "_flashes.html" %}
+    <p class="status">Status:
+        {% if paired %}<span class="ok">paired</span>{% else %}<span class="off">not paired</span>{% endif %}
+        &nbsp;·&nbsp; requests logged so far: {{ logged_requests }}</p>
+
+    {% if new_token %}
+    <h2>Your new pairing token</h2>
+    <p>Copy it now: it is shown <b>only once</b>. Any previously paired browser stops working.</p>
+    <span class="token" id="token">{{ new_token }}</span>
+    <button type="button" onclick="navigator.clipboard.writeText(document.getElementById('token').textContent)">Copy token</button>
+    {% endif %}
+
+    <h2 style="margin-top:18px;">How to pair</h2>
+    <ol>
+        <li>Click <b>{{ 'Create a new token' if paired else 'Create token' }}</b> below and copy the token.</li>
+        <li>Open the SentinelGuard extension's <b>Settings</b> (from its popup, or right-click the icon → Options).</li>
+        <li>Dashboard address: <code>{{ backend_url }}</code></li>
+        <li>Paste the token, click <b>Save and test connection</b>.</li>
+    </ol>
+    <p style="font-size:13px; color:#555;">The extension then sends every web request's address, method, type, status code and
+        time, plus its phishing verdict for each page, to this dashboard only. Cookies, page content and form data are never sent.</p>
+
+    <form method="post" style="display:inline;">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+        <input type="hidden" name="action" value="create"/>
+        <button type="submit">{{ 'Create a new token' if paired else 'Create token' }}</button>
+    </form>
+    {% if paired %}
+    <form method="post" style="display:inline; margin-left:8px;" onsubmit="return confirm('Unpair the extension?');">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+        <input type="hidden" name="action" value="unpair"/>
+        <button type="submit" class="secondary">Unpair</button>
+    </form>
+    {% endif %}
+</div>
+<a class="back" href="{{ url_for('index') }}">Back to Home</a>
+</body>
+</html>

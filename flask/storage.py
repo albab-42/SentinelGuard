@@ -63,6 +63,20 @@ CREATE TABLE IF NOT EXISTS mail_accounts (
     connected_at TEXT NOT NULL,
     updated_at   TEXT NOT NULL
 );
+-- Small key/value settings (e.g. SHA-256 hash of the extension pairing token)
+CREATE TABLE IF NOT EXISTS settings (
+    key        TEXT PRIMARY KEY,
+    value      TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+-- On-device phishing verdicts reported by the browser extension (one row per page check)
+CREATE TABLE IF NOT EXISTS page_verdicts (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    timestamp  TEXT NOT NULL,
+    url        TEXT NOT NULL,
+    data       TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_page_verdicts_url ON page_verdicts(url);
 -- VirusTotal file results cached by SHA-256 (was 'Results' + 'Details')
 CREATE TABLE IF NOT EXISTS file_scans (
     sha256      TEXT PRIMARY KEY,
@@ -247,6 +261,61 @@ def add_traffic(doc):
 
 def list_traffic(limit=None):
     return _recent("traffic", limit)
+
+
+def add_traffic_many(docs):
+    now = _now()
+    with _connect() as conn:
+        conn.executemany("INSERT INTO traffic (timestamp, data) VALUES (?, ?)", [(now, _dumps(d)) for d in docs])
+
+
+def traffic_count():
+    with _connect() as conn:
+        return conn.execute("SELECT COUNT(*) FROM traffic").fetchone()[0]
+
+
+# ---------------------------------------------------------------- extension page verdicts
+def add_page_verdict(doc):
+    with _connect() as conn:
+        conn.execute("INSERT INTO page_verdicts (timestamp, url, data) VALUES (?, ?, ?)",
+                     (_now(), doc["url"], _dumps(doc)))
+
+
+def recent_page_verdicts(limit=200):
+    return _query_docs("SELECT data FROM page_verdicts ORDER BY id DESC LIMIT ?", (int(limit),))
+
+
+def verdicts_for_urls(urls):
+    """Latest extension verdict for each of the given page URLs -> {url: doc}."""
+    urls = list(set(urls))
+    found = {}
+    with _connect() as conn:
+        for i in range(0, len(urls), 500):
+            chunk = urls[i:i + 500]
+            marks = ",".join("?" * len(chunk))
+            rows = conn.execute(f"SELECT url, data FROM page_verdicts WHERE url IN ({marks}) ORDER BY id", chunk)
+            for row in rows:
+                found[row["url"]] = json.loads(row["data"])  # later rows overwrite -> newest wins
+    return found
+
+
+# ---------------------------------------------------------------- settings
+def get_setting(key, default=None):
+    with _connect() as conn:
+        row = conn.execute("SELECT value FROM settings WHERE key = ?", (key,)).fetchone()
+    return row["value"] if row else default
+
+
+def set_setting(key, value):
+    with _connect() as conn:
+        conn.execute("INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?) "
+                     "ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+                     (key, value, _now()))
+
+
+def delete_setting(key):
+    with _connect() as conn:
+        conn.execute("DELETE FROM settings WHERE key = ?", (key,))
 
 
 # ---------------------------------------------------------------- file scans

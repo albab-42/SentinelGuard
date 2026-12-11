@@ -1,316 +1,146 @@
+// SentinelGuard content script: extracts 17 URL/page features and sends them to the extension.
+// Nothing from the page leaves the browser here - only the 17 values go to the service worker.
+//
+// Display convention used in this file and the popup:  "1" = phishing-like, "0" = suspicious,
+// "-1" = legitimate-like. (The training dataset uses the OPPOSITE signs; background.js converts.)
+(function () {
+  'use strict';
 
-/*
-$('a').click(function(){
-    alert("You are about to go to "+$(this).attr('href'));
-});
-*/
+  function escapeRegExp(text) {
+    return String(text).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  }
 
-var result = {};
-//---------------------- 1.  IP Address  ----------------------
+  // Share (0-100) of resource links that point to another site. No links at all -> 0 (not suspicious).
+  function externalShare(values, isLocal) {
+    var local = 0, external = 0;
+    values.forEach(function (v) {
+      if (!v) return;
+      if (isLocal(v)) local++; else external++;
+    });
+    var total = local + external;
+    return total === 0 ? 0 : (external / total) * 100;
+  }
 
-var url = window.location.href;
-// alert(url);
-var urlDomain = window.location.hostname;
+  function computeFeatures(doc, loc) {
+    var result = {};
+    var url = loc.href;
+    var host = loc.hostname;
+    var onlyDomain = host.replace(/^www\./, '');
+    var domainPattern = new RegExp(escapeRegExp(onlyDomain), 'i');   // no 'g' flag: test() stays stateless
+    var sameSite = function (v) {
+      return domainPattern.test(v) || (v.charAt(0) === '/' && v.charAt(1) !== '/') ||
+             (!/^[a-z][a-z0-9+.-]*:/i.test(v) && v.charAt(0) !== '/');   // relative paths are local
+    };
+    var attrs = function (tag, attr) {
+      return Array.prototype.map.call(doc.getElementsByTagName(tag), function (el) { return el.getAttribute(attr); });
+    };
 
-//url="0x58.0xCC.0xCA.0x62"
+    // 1. IP address used as host (dotted decimal or hex)
+    var ipv4 = /^\d{1,3}(\.\d{1,3}){3}$/;
+    var hexIp = /^(0x[0-9a-f]{1,2}\.){3}0x[0-9a-f]{1,2}$/i;
+    result['IP Address'] = (ipv4.test(host) || hexIp.test(host) || host.charAt(0) === '[') ? '1' : '-1';
 
-var patt = /(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[0-9]?[0-9])(\.|$){4}/;
-var patt2 = /(0x([0-9][0-9]|[A-F][A-F]|[A-F][0-9]|[0-9][A-F]))(\.|$){4}/;
-var ip = /\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}/;
+    // 2. URL length
+    result['URL Length'] = url.length < 54 ? '-1' : (url.length <= 75 ? '0' : '1');
 
+    // 3. Very short domain (proxy for URL-shortener services)
+    result['Tiny URL'] = onlyDomain.length < 7 ? '1' : '-1';
 
-if(ip.test(urlDomain)||patt.test(urlDomain)||patt2.test(urlDomain)){ 
-    result["IP Address"]="1";
-}else{
-    result["IP Address"]="-1";
-}
+    // 4. '@' in URL
+    result['@ Symbol'] = url.indexOf('@') !== -1 ? '1' : '-1';
 
-//alert(result);
+    // 5. '//' redirect after the scheme
+    result['Redirecting using //'] = url.lastIndexOf('//') > 7 ? '1' : '-1';
 
-//---------------------- 2.  URL Length  ----------------------
+    // 6. '-' in domain
+    result['(-) Prefix/Suffix in domain'] = host.indexOf('-') !== -1 ? '1' : '-1';
 
+    // 7. Number of sub-domains
+    var dots = (onlyDomain.match(/\./g) || []).length;
+    result['No. of Sub Domains'] = dots <= 1 ? '-1' : (dots === 2 ? '0' : '1');
 
-//alert(url.length);
-if(url.length<54){
-    result["URL Length"]="-1";
-}else if(url.length>=54&&url.length<=75){
-    result["URL Length"]="0";
-}else{
-    result["URL Length"]="1";
-}
-//alert(result);
+    // 8. HTTPS
+    result['HTTPS'] = loc.protocol === 'https:' ? '-1' : '1';
 
+    // 10. Favicon loaded from another site
+    var favicon = null;
+    Array.prototype.forEach.call(doc.getElementsByTagName('link'), function (el) {
+      var rel = (el.getAttribute('rel') || '').toLowerCase();
+      if (rel === 'icon' || rel === 'shortcut icon') favicon = el.getAttribute('href');
+    });
+    result['Favicon'] = (!favicon || sameSite(favicon) || /^data:/i.test(favicon)) ? '-1' : '1';
 
-//---------------------- 3.  Tiny URL  ----------------------
+    // 11. Non-standard port
+    result['Port'] = (loc.port && ['80', '443', ''].indexOf(loc.port) === -1) ? '1' : '-1';
 
-var onlyDomain = urlDomain.replace('www.','');
+    // 12. "https" inside the domain name itself
+    result["HTTPS in URL's domain part"] = /https/i.test(onlyDomain) ? '1' : '-1';
 
-if(onlyDomain.length<7){
-    result["Tiny URL"]="1";
-}else{
-    result["Tiny URL"]="-1";
-}
-//alert(result);
+    // 13. Images loaded from other sites
+    var req = externalShare(attrs('img', 'src'), sameSite);
+    result['Request URL'] = req < 22 ? '-1' : (req < 61 ? '0' : '1');
 
-//---------------------- 4.  @ Symbol  ----------------------
+    // 14. Anchors pointing elsewhere ('#' and javascript: count as non-local, as in the dataset)
+    var anchors = attrs('a', 'href').filter(Boolean);
+    var anchorShare = externalShare(anchors, function (v) {
+      return v.charAt(0) !== '#' && !/^javascript:/i.test(v) && sameSite(v);
+    });
+    result['Anchor'] = anchorShare < 31 ? '-1' : (anchorShare <= 67 ? '0' : '1');
 
-patt=/@/;
-if(patt.test(url)){ 
-    result["@ Symbol"]="1";
-}else{
-    result["@ Symbol"]="-1";
-}
+    // 15. <script src> and <link href> from other sites
+    var links = externalShare(attrs('script', 'src').concat(attrs('link', 'href')), sameSite);
+    result['Script & Link'] = links < 17 ? '-1' : (links <= 81 ? '0' : '1');
 
-//---------------------- 5.  Redirecting using //  ----------------------
+    // 16. Server form handler: empty / about:blank -> phishing-like, other site -> suspicious
+    var sfh = '-1';
+    Array.prototype.forEach.call(doc.getElementsByTagName('form'), function (form) {
+      var action = (form.getAttribute('action') || '').trim();
+      if (action === '' || action === 'about:blank') sfh = '1';
+      else if (sfh !== '1' && !sameSite(action)) sfh = '0';
+    });
+    result['SFH'] = sfh;
 
-if(url.lastIndexOf("//")>7){
-    result["Redirecting using //"]="1";
-}else{
-    result["Redirecting using //"]="-1";
-}
+    // 17. Form submitting to e-mail
+    var mailto = attrs('form', 'action').some(function (a) { return a && /^mailto:/i.test(a); });
+    result['mailto'] = mailto ? '1' : '-1';
 
-//---------------------- 6. (-) Prefix/Suffix in domain  ----------------------
+    // 23. iFrames
+    result['iFrames'] = doc.getElementsByTagName('iframe').length > 0 ? '1' : '-1';
 
-patt=/-/;
-if(patt.test(urlDomain)){ 
-    result["(-) Prefix/Suffix in domain"]="1";
-}else{
-    result["(-) Prefix/Suffix in domain"]="-1";
-}
+    return result;
+  }
 
-//---------------------- 7.  No. of Sub Domains  ----------------------
+  function showWarningBanner(message) {
+    if (document.getElementById('sentinelguard-warning')) return;
+    var bar = document.createElement('div');
+    bar.id = 'sentinelguard-warning';
+    bar.setAttribute('role', 'alert');
+    bar.style.cssText = 'position:fixed;top:0;left:0;right:0;z-index:2147483647;background:#c0392b;color:#fff;' +
+      'font:15px/1.4 Arial,sans-serif;padding:10px 44px 10px 16px;box-shadow:0 2px 6px rgba(0,0,0,.4);';
+    bar.textContent = message;
+    var close = document.createElement('button');
+    close.textContent = '×';
+    close.setAttribute('aria-label', 'Dismiss warning');
+    close.style.cssText = 'position:absolute;right:10px;top:4px;background:none;border:0;color:#fff;font-size:24px;cursor:pointer;';
+    close.addEventListener('click', function () { bar.remove(); });
+    bar.appendChild(close);
+    (document.body || document.documentElement).appendChild(bar);
+  }
 
-//patt=".";
+  // Exported for automated tests (Node); no effect in the browser.
+  if (typeof module !== 'undefined' && module.exports) {
+    module.exports = { computeFeatures: computeFeatures, escapeRegExp: escapeRegExp };
+    return;
+  }
 
-if((onlyDomain.match(RegExp('\\.','g'))||[]).length==1){ 
-    result["No. of Sub Domains"]="-1";
-}else if((onlyDomain.match(RegExp('\\.','g'))||[]).length==2){ 
-    result["No. of Sub Domains"]="0";    
-}else{
-    result["No. of Sub Domains"]="1";
-}
+  try {
+    chrome.runtime.sendMessage({ type: 'page_features', url: location.href, features: computeFeatures(document, location) });
+  } catch (e) { /* extension reloaded - ignore */ }
 
-//---------------------- 8.  HTTPS  ----------------------
-
-
-patt=/https:\/\//;
-if(patt.test(url)){
-    result["HTTPS"]="-1";
-}else{
-    result["HTTPS"]="1";
-}
-
-//---------------------- 9.  Domain Registration Length  ----------------------
-
-//---------------------- 10. Favicon  ----------------------
-
-var favicon = undefined;
-var nodeList = document.getElementsByTagName("link");
-for (var i = 0; i < nodeList.length; i++)
-{
-    if((nodeList[i].getAttribute("rel") == "icon")||(nodeList[i].getAttribute("rel") == "shortcut icon"))
-    {
-        favicon = nodeList[i].getAttribute("href");
+  chrome.runtime.onMessage.addListener(function (request) {
+    if (request && request.action === 'alert_user') {
+      showWarningBanner('SentinelGuard warning: this page shows signs of a phishing site. ' +
+        'Do not enter passwords or payment details unless you are sure it is genuine.');
     }
-}
-if(!favicon) {
-    result["Favicon"]="-1";
-}else if(favicon.length==12){
-    result["Favicon"]="-1";
-}else{
-    patt=RegExp(urlDomain,'g');
-    if(patt.test(favicon)){
-        result["Favicon"]="-1";
-    }else{
-        result["Favicon"]="1";
-    }
-}
-
-
-//---------------------- 11. Using Non-Standard Port  ----------------------
-
-result["Port"]="-1";
-
-//---------------------- 12.  HTTPS in URL's domain part  ----------------------
-
-
-patt=/https/;
-if(patt.test(onlyDomain)){
-    result["HTTPS in URL's domain part"]="1";
-}else{
-    result["HTTPS in URL's domain part"]="-1";
-}
-
-// alert(result);
-
-//---------------------- 13.  Request URL  ----------------------
-
-var imgTags = document.getElementsByTagName("img");
-
-var phishCount=0;
-var legitCount=0;
-
-patt=RegExp(onlyDomain,'g');
-
-for(var i = 0; i < imgTags.length; i++){
-    var src = imgTags[i].getAttribute("src");
-    if(!src) continue;
-    if(patt.test(src)){
-        legitCount++;
-    }else if(src.charAt(0)=='/'&&src.charAt(1)!='/'){
-        legitCount++;
-    }else{
-        phishCount++;
-    }
-}
-var totalCount=phishCount+legitCount;
-var outRequest=(phishCount/totalCount)*100;
-//alert(outRequest);
-
-if(outRequest<22){
-    result["Request URL"]="-1";
-}else if(outRequest>=22&&outRequest<61){
-    result["Request URL"]="0";
-}else{
-    result["Request URL"]="1";
-}
-
-//---------------------- 14.  URL of Anchor  ----------------------
-var aTags = document.getElementsByTagName("a");
-
-phishCount=0;
-legitCount=0;
-var allhrefs="";
-
-for(var i = 0; i < aTags.length; i++){
-    var hrefs = aTags[i].getAttribute("href");
-    if(!hrefs) continue;
-    allhrefs+=hrefs+"       ";
-    if(patt.test(hrefs)){
-        legitCount++;
-    }else if(hrefs.charAt(0)=='#'||(hrefs.charAt(0)=='/'&&hrefs.charAt(1)!='/')){
-        legitCount++;
-    }else{
-        phishCount++;
-    }
-}
-totalCount=phishCount+legitCount;
-outRequest=(phishCount/totalCount)*100;
-
-if(outRequest<31){
-    result["Anchor"]="-1";
-}else if(outRequest>=31&&outRequest<=67){
-    result["Anchor"]="0";
-}else{
-    result["Anchor"]="1";
-}
-
-//alert(allhrefs);
-
-//---------------------- 15. Links in script and link  ----------------------
-
-var mTags = document.getElementsByTagName("meta");
-var sTags = document.getElementsByTagName("script");
-var lTags = document.getElementsByTagName("link");
-
-phishCount=0;
-legitCount=0;
-
-allhrefs="sTags  ";
-
-for(var i = 0; i < sTags.length; i++){
-    var sTag = sTags[i].getAttribute("src");
-    if(sTag!=null){
-        allhrefs+=sTag+"      ";
-        if(patt.test(sTag)){
-            legitCount++;
-        }else if(sTag.charAt(0)=='/'&&sTag.charAt(1)!='/'){
-            legitCount++;
-        }else{
-            phishCount++;
-        }
-    }
-}
-
-allhrefs+="      lTags   ";
-for(var i = 0; i < lTags.length; i++){
-    var lTag = lTags[i].getAttribute("href");
-    if(!lTag) continue;
-    allhrefs+=lTag+"       ";
-    if(patt.test(lTag)){
-        legitCount++;
-    }else if(lTag.charAt(0)=='/'&&lTag.charAt(1)!='/'){
-        legitCount++;
-    }else{
-        phishCount++;
-    }
-}
-
-totalCount=phishCount+legitCount;
-outRequest=(phishCount/totalCount)*100;
-
-if(outRequest<17){
-    result["Script & Link"]="-1";
-}else if(outRequest>=17&&outRequest<=81){
-    result["Script & Link"]="0";
-}else{
-    result["Script & Link"]="1";
-}
-
-//alert(allhrefs);
-
-//---------------------- 16.Server Form Handler ----------------------
-
-var forms = document.getElementsByTagName("form");
-var res = "-1";
-
-for(var i = 0; i < forms.length; i++) {
-    var action = forms[i].getAttribute("action");
-    if(!action || action == "") {
-        res = "1";
-        break;
-    } else if(!(action.charAt(0)=="/" || patt.test(action))) {
-        res = "0";
-    }
-}
-result["SFH"] = res;
-
-//---------------------- 17.Submitting to mail ----------------------
-
-var forms = document.getElementsByTagName("form");
-var res = "-1";
-
-for(var i = 0; i < forms.length; i++) {
-    var action = forms[i].getAttribute("action");
-    if(!action) continue;
-    if(action.startsWith("mailto")) {
-        res = "1";
-        break;
-    }
-}
-result["mailto"] = res;
-
-//---------------------- 23.Using iFrame ----------------------
-
-var iframes = document.getElementsByTagName("iframe");
-
-if(iframes.length == 0) {
-    result["iFrames"] = "-1";
-} else {
-    result["iFrames"] = "1";
-}
-
-//---------------------- Sending the result  ----------------------
-
-chrome.runtime.sendMessage(result, function(response) {
-    console.log(result);
-    //console.log(response);
-});
-
-chrome.runtime.onMessage.addListener(
-    function(request, sender, sendResponse) {
-      if (request.action == "alert_user")
-        alert("Warning!!! This seems to be a phishing website.");
-      return Promise.resolve("Dummy response to keep the console quiet");
-    }
-);
+  });
+})();

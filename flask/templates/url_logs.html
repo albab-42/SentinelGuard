@@ -193,25 +193,27 @@
 <table>
 <thead>
 <tr>
+<th>Time</th>
 <th>URL</th>
-<th>Source IP</th>
-<th>Destination IP</th>
-<th>Status Code</th>
-<th>Phishing Result</th>
+<th>Method / Type</th>
+<th>Server IP</th>
+<th>Status</th>
+<th>Page check</th>
 </tr>
 </thead>
 <tbody id="log-results">
                         {% for url in urls %}
                         <tr>
-<td>{{ url.url }}</td>
-<td>{{ url.source_ip }}</td>
-<td>{{ url.destination_ip }}</td>
-<td>{{ url.status_code }}</td>
-<td>{% if url.is_phishing is defined %}{{ 'Phishing' if url.is_phishing else 'Safe' }}{% else %}Not analysed{% endif %}</td>
+<td>{{ (url.timestamp or '')[:19] | replace('T', ' ') }}</td>
+<td style="word-break: break-all;">{{ url.url }}</td>
+<td>{{ url.method or '' }}{% if url.type %} / {{ url.type }}{% endif %}</td>
+<td>{{ url.destination_ip or '' }}</td>
+<td>{{ url.status_code if url.status_code is not none else '' }}</td>
+<td>{% if url.is_phishing is defined %}{{ 'Phishing' if url.is_phishing else 'Safe' }}{% elif url.type == 'main_frame' %}Not checked{% else %}-{% endif %}</td>
 </tr>
                         {% else %}
                         <tr>
-<td colspan="5" style="text-align: center;">No URLs logged yet.</td>
+<td colspan="6" style="text-align: center;">No URLs logged yet. Pair the browser extension from the dashboard to start logging.</td>
 </tr>
                         {% endfor %}
                     </tbody>

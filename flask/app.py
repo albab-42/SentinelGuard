@@ -59,8 +59,9 @@ HTTP_TIMEOUT = (10, 60)  # (connect, read) seconds for every outbound request
 #---------------------------------------------------------------------------------------------------CSRF PROTECTION--------------------------------------------------------------------------------------------------------------------------------
 # Every state-changing request from the dashboard must carry the per-session token, either as a
 # hidden form field "csrf_token" or an "X-CSRFToken" header (fetch calls). Templates get it via
-# {{ csrf_token() }}. /capture is exempt: it is called by the extension (own auth in step 4).
-CSRF_EXEMPT_ENDPOINTS = {'capture', 'static'}
+# {{ csrf_token() }}. The /api/* endpoints are exempt: the extension authenticates them with a
+# pairing token in the Authorization header (no cookies), which a forged cross-site request cannot add.
+CSRF_EXEMPT_ENDPOINTS = {'static', 'api_ping', 'api_capture', 'api_page_verdict'}
 
 
 def csrf_token():
@@ -75,6 +76,8 @@ app.jinja_env.globals['csrf_token'] = csrf_token
 @app.before_request
 def csrf_protect():
     if not app.config.get('CSRF_ENABLED', True):  # only ever disabled by automated tests
+        return None
+    if request.endpoint is None:  # unknown route -> let Flask answer 404
         return None
     if request.method not in ('POST', 'PUT', 'PATCH', 'DELETE') or request.endpoint in CSRF_EXEMPT_ENDPOINTS:
         return None
@@ -423,92 +426,156 @@ def manual_check():
     return render_template('manual_check.html')
 
 
-live_traffic_data = []  # newest captured requests (in memory); full history is in SQLite
-    
-#---------------------------------------------------------------------------------------------------LIVE TRAFFIC--------------------------------------------------------------------------------------------------------------------------------
-#-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+#---------------------------------------------------------------------------------------------------BROWSER EXTENSION API--------------------------------------------------------------------------------------------------------------------------------
+# The extension authenticates with a pairing token (Authorization: Bearer <token>), created on the
+# dashboard's "Pair browser extension" page. Only a SHA-256 hash of the token is stored. These
+# endpoints use no cookies, so they are not exposed to CSRF and are exempt from the CSRF check.
+EXTENSION_TOKEN_SETTING = 'extension_token_sha256'
+MAX_EVENTS_PER_BATCH = 500
+MAX_URL_LENGTH = 2048
 
-@app.route('/capture', methods=['GET', 'POST'])
+
+def _token_hash(token):
+    return hashlib.sha256(token.encode('utf-8')).hexdigest()
+
+
+def api_token_required(view):
+    from functools import wraps
+
+    @wraps(view)
+    def wrapper(*args, **kwargs):
+        header = request.headers.get('Authorization', '')
+        stored = storage.get_setting(EXTENSION_TOKEN_SETTING)
+        token = header[7:].strip() if header.startswith('Bearer ') else ''
+        if not stored or not token or not hmac.compare_digest(_token_hash(token), stored):
+            return jsonify(status='error', error='Extension not paired or token invalid.'), 401
+        return view(*args, **kwargs)
+    return wrapper
+
+
+def _clean_str(value, limit=256):
+    return str(value)[:limit] if value is not None else ''
+
+
+@app.route('/extension', methods=['GET', 'POST'])
 @login_required
-def capture():
-    try:
-        data = request.get_json(silent=True)
-        if not isinstance(data, dict):
-            return jsonify(status='error', message='Expected a JSON body'), 400
-        url = data.get('url')
-        method = data.get('methodType', 'Unknown')
-        source_ip = data.get('sourceIp', 'Unavailable')
-        destination_ip = data.get('destinationIp', 'Unknown')
-        timestamp = data.get('timestamp')
-        user_agent = data.get('userAgent', 'Unknown')
-        status_code = data.get('responseStatus', 200)
-        response_time = data.get('responseTime', 100)
+def extension_pairing():
+    new_token = None
+    if request.method == 'POST':
+        if request.form.get('action') == 'unpair':
+            storage.delete_setting(EXTENSION_TOKEN_SETTING)
+            flash('Extension unpaired - it can no longer send data to this dashboard.', 'success')
+            return redirect(url_for('extension_pairing'))
+        new_token = secrets.token_urlsafe(32)
+        storage.set_setting(EXTENSION_TOKEN_SETTING, _token_hash(new_token))  # replaces any older token
+    return render_template('extension.html', new_token=new_token,
+                           paired=storage.get_setting(EXTENSION_TOKEN_SETTING) is not None,
+                           backend_url=request.host_url.rstrip('/'),
+                           logged_requests=storage.traffic_count())
 
-        if not url or not method:
-            return jsonify(status='error', message='Missing URL or method'), 400
-        
 
-        #url_features = vectorizer.transform([url])
+@app.route('/api/ping', methods=['GET'])
+@api_token_required
+def api_ping():
+    return jsonify(status='ok', app='SentinelGuard'), 200
 
-        # Then use the model to predict based on the transformed features
-       # is_phishing_url = url_model.predict(url_features)[0]
 
-        # Insert the data into the database
-        try:
-            storage.add_traffic({
-                'url': url,
-                'source_ip': source_ip,
-                'destination_ip': destination_ip,
-                'timestamp': timestamp,
-                'user_agent': user_agent,
-                'status_code': status_code,
-                'response_time': response_time,
-                #'is_phishing': bool(is_phishing_url)
-            })
-        except Exception as e:
-            print(f"Failed to insert traffic data: {e}")
-         
-        # Append to live traffic data
-        
-        live_traffic_data.append({
-            'timestamp': timestamp,
+@app.route('/api/capture', methods=['POST'])
+@api_token_required
+def api_capture():
+    """Batch of completed web requests from the extension (every URL is kept, locally)."""
+    data = request.get_json(silent=True)
+    events = data.get('events') if isinstance(data, dict) else None
+    if not isinstance(events, list) or not events:
+        return jsonify(status='error', error='Expected {"events": [...]}'), 400
+    if len(events) > MAX_EVENTS_PER_BATCH:
+        return jsonify(status='error', error=f'At most {MAX_EVENTS_PER_BATCH} events per request'), 413
+    docs = []
+    for ev in events:
+        if not isinstance(ev, dict):
+            continue
+        url = _clean_str(ev.get('url'), MAX_URL_LENGTH)
+        if not url.startswith(('http://', 'https://')):
+            continue
+        status = ev.get('status')
+        docs.append({
             'url': url,
-            'source_ip': source_ip,
-            'destination_ip': destination_ip,
-            'status_code': status_code,
-            'response_time': response_time,
-            #'is_phishing': bool(is_phishing_url)
+            'method': _clean_str(ev.get('method') or 'GET', 10),
+            'type': _clean_str(ev.get('type'), 32),
+            'status_code': status if isinstance(status, int) else None,
+            'destination_ip': _clean_str(ev.get('ip'), 64),
+            'initiator': _clean_str(ev.get('initiator'), 512),
+            'from_cache': bool(ev.get('fromCache')),
+            'timestamp': _clean_str(ev.get('timestamp'), 40),
         })
-        del live_traffic_data[:-200]  # keep only the newest 200 in memory (full history is in SQLite)
-        return jsonify(status='success'), 200
-    except Exception as e:
-        print(f"Error capturing data: {e}")
-        return jsonify(status='error', message=str(e)), 500
+    if docs:
+        storage.add_traffic_many(docs)
+    return jsonify(status='success', stored=len(docs)), 200
 
-last_fetch_time = 0  # Global variable to store the last fetch timestamp
-FETCH_INTERVAL = 40  # Fetch interval in seconds
 
-    
+@app.route('/api/page_verdict', methods=['POST'])
+@api_token_required
+def api_page_verdict():
+    """Result of the extension's on-device phishing model for one page."""
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict) or not isinstance(data.get('is_phishing'), bool):
+        return jsonify(status='error', error='Expected url and is_phishing'), 400
+    url = _clean_str(data.get('url'), MAX_URL_LENGTH)
+    if not url.startswith(('http://', 'https://')):
+        return jsonify(status='error', error='Invalid url'), 400
+    features = data.get('features') if isinstance(data.get('features'), dict) else {}
+    features = {_clean_str(k, 64): _clean_str(v, 4) for k, v in list(features.items())[:40]}
+    percent = data.get('legitimate_percent')
+    doc = {
+        'url': url,
+        'is_phishing': data['is_phishing'],
+        'legitimate_percent': percent if isinstance(percent, (int, float)) else None,
+        'features': features,
+        'checked_at': _clean_str(data.get('checked_at'), 40),
+    }
+    storage.add_page_verdict(doc)
+    if doc['is_phishing']:
+        storage.add_alert({
+            'title': 'Phishing website warning',
+            'description': f'The browser extension flagged {url[:200]}',
+            'date': datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
+            'status': 'Phishing',
+            'url': url,
+        })
+    return jsonify(status='success'), 200
+
+#---------------------------------------------------------------------------------------------------URL LOGS--------------------------------------------------------------------------------------------------------------------------------
+
+def _with_verdicts(rows):
+    verdicts = storage.verdicts_for_urls([r.get('url') for r in rows if r.get('url')])
+    for r in rows:
+        v = verdicts.get(r.get('url'))
+        if v is not None:
+            r['is_phishing'] = v['is_phishing']
+    return rows
+
+
 @app.route('/url_logs', methods=['GET'])
 @login_required
 def url_logs():
     try:
-        urls = storage.list_traffic(1000)  # newest 1000 URL logs
-        return render_template('url_logs.html', urls=urls)  # Render the 'url_logs.html' template with the data
+        urls = _with_verdicts(storage.list_traffic(1000))  # newest 1000 requests
+        return render_template('url_logs.html', urls=urls)
     except Exception as e:
         print(f"Error retrieving URL logs: {e}")
-        return jsonify(status='error', message=str(e)), 500
+        return jsonify(status='error', message='Could not load URL logs'), 500
 
 
 @app.route('/live_traffic')
 @login_required
 def live_traffic():
     try:
-        return jsonify(live_traffic_data=live_traffic_data), 200
+        return jsonify(live_traffic_data=_with_verdicts(storage.list_traffic(50))), 200
     except Exception as e:
         print(f"Error retrieving live traffic: {e}")
-        return jsonify(status='error', message=str(e)), 500
-    
+        return jsonify(status='error', message='Could not load live traffic'), 500
+
+
 @app.route('/malware_check', methods=['GET'])
 @login_required
 def malware_check():

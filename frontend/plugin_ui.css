@@ -81,3 +81,13 @@ a {
     display: block;
     color: #195975
 }
+/* --- v2 additions --- */
+body { width: 330px; font-family: 'Segoe UI', Arial, sans-serif; height: auto; }
+html { height: auto; }
+h1, h2 { font-family: 'Segoe UI', Arial, sans-serif; }
+.rounded-circle { border-radius: 50%; display: flex; align-items: center; justify-content: center; }
+#site_score { position: static; margin: 0; }
+.hint { font-size: 12px; color: #555; text-align: center; margin: 4px 12px; }
+.links { text-align: center; margin: 10px 0 12px; font-size: 13px; }
+.links a { display: inline; }
+ul { padding: 0 10px; text-align: center; }

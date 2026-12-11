@@ -253,6 +253,11 @@
                     {% endif %}
                 </div>
                 {% endfor %}
+                <div style="background:rgba(255,255,255,0.12); color:#fff; padding:10px 16px; border-radius:8px; min-width:260px;">
+                    <strong>Browser extension</strong>:
+                    <a href="{{ url_for('extension_pairing') }}"
+                       style="margin-left:8px; background:#fff; color:#0c1858; border-radius:4px; padding:3px 10px; text-decoration:none;">Pair browser extension</a>
+                </div>
             </div>
 
             <div class="grid-container">
@@ -331,7 +336,7 @@
                                 <th>URL</th>
                                 <th>Time Stamp</th>
                                 <th>Status Code</th>
-                                <th>Response Time</th>
+                                <th>Type</th>
                             </tr>
                         </thead>
                         <tbody id="live-traffic-body">
@@ -385,7 +390,7 @@
                             statusCell.textContent = site.status_code || 'N/A';
 
                             const responseTimeCell = document.createElement('td');
-                            responseTimeCell.textContent = site.response_time || 'N/A';
+                            responseTimeCell.textContent = (site.type || 'N/A') + (site.is_phishing ? ' - PHISHING' : '');
 
                             row.appendChild(urlCell);
                             row.appendChild(timestampCell);

@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>SentinelGuard settings</title>
+  <style>
+    body { font-family: 'Segoe UI', Arial, sans-serif; max-width: 560px; margin: 30px auto; color: #222; }
+    h1 { color: #195975; }
+    label { display: block; margin-top: 16px; font-weight: 600; }
+    input[type=text], input[type=password] { width: 100%; padding: 8px; box-sizing: border-box; margin-top: 4px; }
+    button { margin-top: 18px; padding: 8px 16px; background: #195975; color: #fff; border: 0; border-radius: 4px; cursor: pointer; }
+    .hint { color: #555; font-size: 13px; }
+    #status { margin-top: 14px; font-weight: 600; }
+    .ok { color: #2e7d32; } .err { color: #c0392b; }
+  </style>
+</head>
+<body>
+  <h1>SentinelGuard settings</h1>
+  <p class="hint">The phishing check runs inside the browser and needs no setup.
+    To also keep a browsing log in your SentinelGuard dashboard, pair the extension with it:
+    open the dashboard, click <b>Pair browser extension</b>, and paste the token below.</p>
+
+  <label for="backendUrl">Dashboard address</label>
+  <input type="text" id="backendUrl" placeholder="http://127.0.0.1:5000">
+
+  <label for="apiToken">Pairing token</label>
+  <input type="password" id="apiToken" placeholder="paste the token from the dashboard" autocomplete="off">
+
+  <label><input type="checkbox" id="loggingEnabled"> Log every website request to the dashboard</label>
+  <p class="hint">Logged: address, method, type, status code, time. Never logged: cookies, page content, form data, page titles.
+    The log stays on this computer.</p>
+
+  <button id="save">Save and test connection</button>
+  <div id="status"></div>
+  <script src="js/options.js"></script>
+</body>
+</html>

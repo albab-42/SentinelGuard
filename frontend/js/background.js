@@ -1,95 +1,78 @@
-var results = {};
-var legitimatePercents = {};
-var isPhish = {};
+// SentinelGuard service worker - on-device phishing classifier.
+// The Random Forest (model/classifier.json) ships inside the extension: no network needed.
 
-// Fetch the classifier data from a live source or storage
-function fetchLive(callback) {
-    fetch('C/\Users/PC\Documents/FYP/SentinelGuard/flask/static/classifier.json', {
-    method: 'GET'
-  })
-    .then(function (response) {
-      if (!response.ok) {
-        throw response;
-      }
-      return response.json();
-    })
-    .then(function (data) {
-      chrome.storage.local.set({ cache: data, cacheTime: Date.now() }, function () {
-        callback(data);
-      });
-    });
-}
+// Order of the 17 features exactly as in training (UCI columns 0-7, 9-16, 22).
+var FEATURE_ORDER = [
+  'IP Address', 'URL Length', 'Tiny URL', '@ Symbol', 'Redirecting using //',
+  '(-) Prefix/Suffix in domain', 'No. of Sub Domains', 'HTTPS', 'Favicon', 'Port',
+  "HTTPS in URL's domain part", 'Request URL', 'Anchor', 'Script & Link', 'SFH', 'mailto', 'iFrames'
+];
 
-// Fetch classifier from storage or fetch it live if not available
-function fetchCLF(callback) {
-  chrome.storage.local.get(['cache', 'cacheTime'], function (items) {
-    if (items.cache && items.cacheTime) {
-      return callback(items.cache);
-    }
-    fetchLive(callback);
-  });
-}
+var classifierPromise = null;
 
-// Perform phishing classification using Random Forest
-function classify(tabId, result) {
-  var legitimateCount = 0;
-  var suspiciousCount = 0;
-  var phishingCount = 0;
-
-  // Count phishing, suspicious, and legitimate URLs
-  for (var key in result) {
-    if (result[key] == "1") phishingCount++;
-    else if (result[key] == "0") suspiciousCount++;
-    else legitimateCount++;
+function loadClassifier() {
+  if (!classifierPromise) {
+    classifierPromise = fetch(chrome.runtime.getURL('model/classifier.json'))
+      .then(function (r) {
+        if (!r.ok) throw new Error('classifier.json HTTP ' + r.status);
+        return r.json();
+      })
+      .then(function (clf) { return random_forest(clf); })
+      .catch(function (e) { classifierPromise = null; throw e; });
   }
-
-  legitimatePercents[tabId] = (legitimateCount / (phishingCount + suspiciousCount + legitimateCount)) * 100;
-
-  // Only classify if we have a non-empty result
-  if (Object.keys(result).length !== 0) {
-    var X = [];
-    X[0] = [];
-
-    for (var key in result) {
-      X[0].push(parseInt(result[key]));
-    }
-
-    console.log('Results:', result);
-    console.log('Feature Vector:', X);
-
-    fetchCLF(function (clf) {
-      var rf = random_forest(clf);
-      var y = rf.predict(X);
-      console.log('Random Forest Prediction:', y[0]);
-
-      // Determine phishing status based on model prediction
-      if (y[0][0]) {
-        isPhish[tabId] = true;
-      } else {
-        isPhish[tabId] = false;
-      }
-
-      chrome.storage.local.set({
-        'results': results,
-        'legitimatePercents': legitimatePercents,
-        'isPhish': isPhish
-      });
-
-      // Alert user if phishing is detected
-      if (isPhish[tabId]) {
-        chrome.tabs.query({ active: true, currentWindow: true }, function (tabs) {
-          chrome.tabs.sendMessage(tabs[0].id, { action: "alert_user" }, function (response) {
-            console.log('User alerted');
-          });
-        });
-      }
-    });
-  }
+  return classifierPromise;
 }
 
-// Listen for messages from content scripts and perform classification
-chrome.runtime.onMessage.addListener(function (request, sender, sendResponse) {
-  results[sender.tab.id] = request;
-  classify(sender.tab.id, request);
-  sendResponse({ received: "result" });
+// features.js uses "1" = phishing-like; the UCI training data uses 1 = legitimate-like.
+// Negating converts to the training convention (verified on the held-out test split).
+function toModelVector(features) {
+  return FEATURE_ORDER.map(function (name) { return -parseInt(features[name], 10) || 0; });
+}
+
+function classifyFeatures(rf, features) {
+  var votes = rf.predict([toModelVector(features)])[0];   // [legitimateWins, winningVoteMass]
+  var isPhish = !votes[0];                                  // class "1" = legitimate in training data
+  var values = FEATURE_ORDER.map(function (n) { return features[n]; });
+  var legitCount = values.filter(function (v) { return v === '-1'; }).length;
+  return {
+    isPhish: isPhish,
+    legitimatePercent: Math.round((legitCount / values.length) * 100),
+  };
+}
+
+function handlePageFeatures(message, sender) {
+  if (!sender.tab || sender.frameId !== 0) return;   // top-level page only
+  var tabId = sender.tab.id;
+  loadClassifier().then(function (rf) {
+    var verdict = classifyFeatures(rf, message.features);
+    var record = {
+      url: message.url,
+      features: message.features,
+      isPhish: verdict.isPhish,
+      legitimatePercent: verdict.legitimatePercent,
+      checkedAt: new Date().toISOString()
+    };
+    var item = {}; item['tab_' + tabId] = record;
+    chrome.storage.session.set(item);
+    if (verdict.isPhish) {
+      chrome.tabs.sendMessage(tabId, { action: 'alert_user' }, function () { void chrome.runtime.lastError; });
+    }
+    if (typeof sendPageVerdict === 'function') sendPageVerdict(record);
+  }).catch(function (e) { console.error('SentinelGuard: classification failed', e); });
+}
+
+chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
+  if (message && message.type === 'page_features') {
+    handlePageFeatures(message, sender);
+    sendResponse({ received: true });
+  }
 });
+
+chrome.tabs.onRemoved.addListener(function (tabId) {
+  chrome.storage.session.remove('tab_' + tabId);
+});
+
+// Exported for automated tests (Node); no effect in the browser.
+if (typeof module !== 'undefined' && module.exports) {
+  module.exports = { toModelVector: toModelVector, classifyFeatures: classifyFeatures, FEATURE_ORDER: FEATURE_ORDER };
+}

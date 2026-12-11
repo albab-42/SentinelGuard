@@ -1,42 +1,32 @@
 {
+  "manifest_version": 3,
   "name": "SentinelGuard",
-  "version": "1.0.01",
-  "description": "A social engineering detector plugin",
+  "version": "2.0.0",
+  "description": "Warns about phishing websites (on-device model) and logs browsing activity to your local SentinelGuard dashboard.",
   "permissions": [
-    "activeTab",
-    "declarativeContent", 
-    "storage", 
-    "webNavigation",
-    "tabs",
-    "webRequest",
-    "webRequestBlocking",
-    "scripting",
-    "webRequest",
-    "tabs",
-    "http://*/",
-    "https://*/",
+    "storage",
+    "webRequest"
+  ],
+  "host_permissions": [
     "<all_urls>"
   ],
-  
   "icons": {
     "16": "icons/logo16.png",
     "48": "icons/logo48.png",
     "128": "icons/logo128.png"
   },
-  "host_permissions": [
-    "<all_urls>"
-  ],
   "background": {
     "service_worker": "js/bg-loader.js"
   },
   "action": {
     "default_popup": "plugin_ui.html"
   },
+  "options_page": "options.html",
   "content_scripts": [
     {
       "matches": ["http://*/*", "https://*/*"],
-      "js": ["js/features.js"]
+      "js": ["js/features.js"],
+      "run_at": "document_idle"
     }
-  ],
-  "manifest_version": 3
+  ]
 }
