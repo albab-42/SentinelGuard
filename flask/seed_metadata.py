@@ -3,7 +3,7 @@
 Replaces the old MongoDB seeding script (flask/test.py). The records feed the header
 "metadata matching" used when an email is flagged. Run once from the flask/ folder:
 
-    ..\\venv\\Scripts\\python.exe seed_metadata.py [path\\to\\spam_assassin.csv]
+    ..\\venv\\Scripts\\python.exe seed_metadata.py [path\\to\\spam_assassin.csv]   (default: backend\\dataset\\spam_assassin.csv)
 """
 import csv
 import os
@@ -13,7 +13,7 @@ import sys
 import storage
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-DEFAULT_CSV = os.path.join(BASE_DIR, "..", "spam_assassin.csv")
+DEFAULT_CSV = os.path.join(BASE_DIR, "..", "backend", "dataset", "spam_assassin.csv")
 
 
 def parse_email_metadata(raw_text):

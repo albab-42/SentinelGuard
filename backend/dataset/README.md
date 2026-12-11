@@ -1,9 +1,11 @@
-## Preprocess Dataset
+## Datasets
 
-This a public phishing site dataset taken from [UCI repository](https://archive.ics.uci.edu/ml/datasets/phishing+websites).
+| File | Used by | Source |
+|---|---|---|
+| `dataset.arff` | extension Random Forest (`../classifier/train_forest.py`) | UCI Phishing Websites |
+| `emails.csv` | email model | Enron spam/ham (V. Kaminski mailbox) |
+| `urldata.csv` | URL model (`../url_model/train_url_model.py`) | labelled good/bad URLs |
+| `spam_assassin.csv` | `flask/seed_metadata.py` (known-bad senders) | SpamAssassin spam with headers |
+| `nazario/`, `spamassassin/`, `phishing_email/` | email model | downloaded by `../download_datasets.py` (git-ignored) |
 
-Download the dataset and save as `dataset.arff`. The `preprocess.py` loads the arff file and converts it to numpy array. Then dataset metadata is printed and then dataset is splited into training and testing set with **30%** for testing.  
-Change working directory to `/backend/dataset` and Run the preprocessor with  
-> `python3 preprocess.py`
-
-Training and testing data *.npy files are created in the working directory.
+Licences and credits: see the main README, section 11.

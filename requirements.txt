@@ -1,16 +1,24 @@
-#pip install -r requirements.txt
+# SentinelGuard - Python dependencies (tested with Python 3.10 on Windows 11).
+# Install with:  python -m pip install -r requirements.txt   (setup.ps1 does this for you)
 
-Flask
-flask-login
-werkzeug
-requests
-flask-cors
-pandas
-email
-imaplib
-re
-tensorflow
-pickle-mixin
-threading
-time
-nltk
+# Web app
+Flask==3.1.0
+Flask-Login==0.6.3
+Flask-Cors==5.0.0
+Werkzeug==3.1.3
+python-dotenv==1.0.1
+requests==2.32.3
+
+# Gmail (Outlook needs nothing extra: it uses plain HTTPS via requests)
+google-auth==2.36.0
+google-auth-oauthlib==1.2.1
+google-api-python-client==2.154.0
+
+# Machine-learning models (the .joblib files were saved with scikit-learn 1.6.0 - keep this version)
+scikit-learn==1.6.0
+joblib==1.4.2
+numpy==2.0.2
+scipy==1.14.1
+
+# Only needed to retrain the models (backend/*/train_*.py)
+pandas==2.2.3

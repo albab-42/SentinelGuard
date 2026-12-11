@@ -1,14 +1,13 @@
-## Train and Export RandomForestClassifier
+## Browser-extension Random Forest
 
-Before getting to this part, the dataset preprocessing has to be done and the `/backend/dataset/` directory should contain test and train `.npy` files.  
-Incase you're not done with that, refer [here for preprocessing](../dataset/)
+`train_forest.py` trains the Random Forest used by the extension on the UCI *Phishing Websites* dataset
+(`../dataset/dataset.arff`, the 17 features the extension can compute) and writes:
 
-The RandomForestClassifier *(ensemble learner)* is fitted with the training set and then the accuracy and cross validation scores are printed.  
-The parameters of the learned model, such as number of estimators, tree parameters such as thresholds for each estimators are dumped on to a file named `classifier.json`.
+* `frontend/model/classifier.json` - the forest in the JSON format read by `frontend/js/randomforest.js`
+* `frontend/model/testdata.json` - held-out rows for the extension's "Model test results" page
+* `frontend/model/forest_metrics.json` - evaluation
 
-Change working directory to `/backend/classifier` and Run    
-> `python3 training.py`
+The dataset has 11,055 rows but only 2,317 distinct feature patterns, so the split and cross-validation are
+**grouped by pattern**: no test pattern was seen in training. Run from the project root:
 
-`classifier.py` is created in the `/static` directory.  
-Serve this `classifier.py` over HTTP and update URL in the plugin settings.  
-The same file is also hosted [here](https://raw.githubusercontent.com/picopalette/phishing-detection-plugin/master/static/classifier.json).
+    venv\Scripts\python backend\classifier\train_forest.py

@@ -35,3 +35,8 @@ flask/instance/
 backend/dataset/nazario/
 backend/dataset/spamassassin/
 backend/dataset/phishing_email/
+
+# Small public datasets needed to retrain the models are kept in the repository
+!backend/dataset/emails.csv
+!backend/dataset/urldata.csv
+!backend/dataset/spam_assassin.csv
