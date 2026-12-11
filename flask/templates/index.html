@@ -246,6 +246,8 @@
                             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
                             <button type="submit" style="margin-left:8px; background:none; border:1px solid #fff; color:#fff; border-radius:4px; padding:2px 8px; cursor:pointer;">Disconnect</button>
                         </form>
+                    {% elif not module.is_configured() %}
+                        <span title="Add the app credentials described in the README to enable this mailbox">not set up on this computer</span>
                     {% else %}
                         not connected
                         <a href="{{ url_for('connect_mail', provider=name) }}"

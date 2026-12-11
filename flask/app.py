@@ -243,6 +243,11 @@ def connect_mail(provider):
     if not module.is_configured():
         flash(f'{module.LABEL} is not set up on this installation (missing OAuth client file).', 'danger')
         return redirect(url_for('index'))
+    if getattr(module, 'REQUIRES_LOCALHOST', False) and request.host.split(':')[0] != 'localhost':
+        port = request.host.split(':')[1] if ':' in request.host else '5000'
+        flash(f'{module.LABEL} only accepts sign-ins to "localhost". Open http://localhost:{port}/index, log in there, '
+              f'and click Connect {module.LABEL} again.', 'danger')
+        return redirect(url_for('index'))
     auth_url, state = module.authorization_url(url_for('oauth2callback', _external=True))
     session['oauth_state'] = state
     session['oauth_provider'] = provider
@@ -834,7 +839,7 @@ def refresh_emails():
     connected = [a['provider'] for a in storage.list_mail_accounts()]
     if not connected:
         return jsonify({'status': 'error',
-                        'message': 'No mailbox connected - use "Connect Gmail" on the dashboard first.'}), 401
+                        'message': 'No mailbox connected - use "Connect Gmail" or "Connect Outlook" on the dashboard first.'}), 401
     total, failed = 0, []
     for provider in connected:
         try:

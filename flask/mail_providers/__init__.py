@@ -11,12 +11,12 @@ Each provider module exposes the same small interface so the app treats them ali
     fetch_recent(credentials, limit) -> (messages, credentials)
         messages: list of normalised dicts with keys
             id, provider, date, from, subject, snippet, return_path, domain, spf, dkim, received,
-            _headers (dict, not stored), _body (plain text, not stored)
+            _headers (dict, not stored), _body (plain text, not stored), _links (list, not stored)
         credentials: possibly refreshed credentials - the caller saves them back.
 """
-from . import gmail
+from . import gmail, outlook
 
-PROVIDERS = {gmail.NAME: gmail}
+PROVIDERS = {gmail.NAME: gmail, outlook.NAME: outlook}
 
 
 def get(name):
