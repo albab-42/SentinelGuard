@@ -238,30 +238,7 @@
     }
 
     function fetchEmailsFromDatabase() {
-        fetch('/get_emails')  // A new route to fetch emails directly from the database
-            .then(response => response.json())
-            .then(data => {
-                const tableBody = document.getElementById('log-results');
-                tableBody.innerHTML = ''; // Clear the table
-
-                if (data.emails && data.emails.length > 0) {
-                    data.emails.forEach(email => {
-                        const row = `
-                            <tr>
-                                <td>${email.from}</td>
-                                <td>${email.subject}</td>
-                                <td>${email.date}</td>
-                                <td>${email.snippet}</td>
-                                <td>${email.is_phishing ? 'Unsafe' : 'Safe'}</td>
-                            </tr>`;
-                        tableBody.innerHTML += row;
-                    });
-                } else {
-                    tableBody.innerHTML = '<tr><td colspan="5" style="text-align: center;">No emails captured yet.</td></tr>';
-                }
-            })
-            .catch(error => {
-                console.error('Error fetching emails from database:', error);
-            });
+        // The metadata table is rendered (and HTML-escaped) by the server, so just reload it.
+        window.location.reload();
     }
 </script>

@@ -235,16 +235,16 @@
                 tableBody.innerHTML = ''; // Clear the table
 
                 if (data.emails && data.emails.length > 0) {
+                    // Email fields are attacker-controlled: build cells with textContent, never innerHTML.
                     data.emails.forEach(email => {
-                        const row = `
-                            <tr>
-                                <td>${email.from}</td>
-                                <td>${email.subject}</td>
-                                <td>${email.date}</td>
-                                <td>${email.snippet}</td>
-                                <td>${email.is_phishing ? 'Unsafe' : 'Safe'}</td>
-                            </tr>`;
-                        tableBody.innerHTML += row;
+                        const row = document.createElement('tr');
+                        [email.from, email.subject, email.date, email.snippet,
+                         email.is_phishing ? 'Unsafe' : 'Safe'].forEach(value => {
+                            const cell = document.createElement('td');
+                            cell.textContent = value == null ? '' : String(value);
+                            row.appendChild(cell);
+                        });
+                        tableBody.appendChild(row);
                     });
                 } else {
                     tableBody.innerHTML = '<tr><td colspan="5" style="text-align: center;">No emails captured yet.</td></tr>';

@@ -54,14 +54,20 @@ document.addEventListener("DOMContentLoaded", function () {
       formData.append('file', selectedFile);
   
       try {
-        const response = await fetch('http://localhost:3000/upload', {
+        // Same-origin request so the login session cookie is sent.
+        const response = await fetch('/upload', {
           method: 'POST',
           body: formData,
+          credentials: 'same-origin',
         });
-  
+
         const data = await response.json();
-        console.log("Response: ", data);
         loader.classList.add('hidden');
+        if (!response.ok || response.status === 202 || data.error) {
+          uploadButton.classList.remove('hidden');
+          alert(data.error || ("Scan failed (HTTP " + response.status + ")."));
+          return;
+        }
         //alert("File uploaded successfully.");
         localStorage.setItem("analysisData", JSON.stringify(data));
         // Step 2: Navigate the user to the analysis results page (e.g., analysis.html)

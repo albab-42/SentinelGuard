@@ -137,7 +137,12 @@
             for (const [key, value] of Object.entries(stats)) {
                 const statBox = document.createElement("div");
                 statBox.classList.add("stat-box");
-                statBox.innerHTML = `<strong>${key}</strong><div>${value}</div>`;
+                const label = document.createElement("strong");
+                label.textContent = key;
+                const val = document.createElement("div");
+                val.textContent = value;
+                statBox.appendChild(label);
+                statBox.appendChild(val);
                 statsGrid.appendChild(statBox);
             }
         }
